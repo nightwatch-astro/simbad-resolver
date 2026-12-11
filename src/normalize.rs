@@ -42,7 +42,13 @@ use unicode_normalization::UnicodeNormalization;
 /// ```
 #[must_use]
 pub fn normalize(input: &str) -> String {
-    normalize_with(input, &PrefixTable::default())
+    normalize_with(input, default_table())
+}
+
+/// The built-in table, built once so plain `normalize` does not allocate it per call.
+fn default_table() -> &'static PrefixTable {
+    static TABLE: std::sync::LazyLock<PrefixTable> = std::sync::LazyLock::new(PrefixTable::default);
+    &TABLE
 }
 
 /// Like [`normalize`], but expands the prefixes in `table`.
@@ -93,12 +99,12 @@ fn collapse_spaces(s: &str) -> String {
 
 /// Default catalog prefixes, ordered from longest to shortest.
 const DEFAULT_PREFIXES: &[&str] = &[
-    "abell",
     "sharpless",
-    "barnard",
-    "openngc",
-    "melotte",
     "caldwell",
+    "barnard",
+    "melotte",
+    "openngc",
+    "abell",
     "ngc",
     "lbn",
     "ldn",
@@ -258,7 +264,20 @@ mod tests {
     }
 
     #[test]
+    fn default_prefixes_are_longest_first() {
+        let t = super::PrefixTable::default();
+        assert!(t.prefixes().windows(2).all(|w| w[0].len() >= w[1].len()), "{:?}", t.prefixes());
+    }
+
+    #[test]
+    fn normalize_reuses_one_static_default_table() {
+        assert!(std::ptr::eq(super::default_table(), super::default_table()));
+    }
+
+    #[test]
     fn longest_prefix_wins_and_empty_table_is_inert() {
+        let t = super::PrefixTable::default().with_prefix("m").with_prefix("m1");
+        assert_eq!(super::normalize_with("m12", &t), "m1 2");
         let t = super::PrefixTable::default().with_prefix("mx");
         assert_eq!(super::normalize_with("mx5", &t), "mx 5");
         assert_eq!(super::normalize_with("m31", &super::PrefixTable::empty()), "m31");
