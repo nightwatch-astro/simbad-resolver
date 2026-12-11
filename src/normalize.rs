@@ -42,6 +42,20 @@ use unicode_normalization::UnicodeNormalization;
 /// ```
 #[must_use]
 pub fn normalize(input: &str) -> String {
+    normalize_with(input, default_table())
+}
+
+/// The built-in table, built once so plain `normalize` does not allocate it per call.
+fn default_table() -> &'static PrefixTable {
+    static TABLE: std::sync::LazyLock<PrefixTable> = std::sync::LazyLock::new(PrefixTable::default);
+    &TABLE
+}
+
+/// Like [`normalize`], but expands the prefixes in `table`.
+///
+/// With [`PrefixTable::default`] the output is identical to [`normalize`].
+#[must_use]
+pub fn normalize_with(input: &str, table: &PrefixTable) -> String {
     // Stage 1a: NFKC normalization.
     let nfkc: String = input.nfkc().collect();
 
@@ -58,7 +72,7 @@ pub fn normalize(input: &str) -> String {
     let collapsed = collapse_spaces(&stripped);
 
     // Stage 1e: prefix expansion.
-    expand_prefixes(&collapsed)
+    expand_prefixes(&collapsed, table)
 }
 
 /// Collapse runs of whitespace to a single space and trim edges.
@@ -83,35 +97,85 @@ fn collapse_spaces(s: &str) -> String {
     out
 }
 
+/// Default catalog prefixes, ordered from longest to shortest.
+const DEFAULT_PREFIXES: &[&str] = &[
+    "sharpless",
+    "caldwell",
+    "barnard",
+    "melotte",
+    "openngc",
+    "abell",
+    "ngc",
+    "lbn",
+    "ldn",
+    "vdb",
+    "sh2",
+    "mel",
+    "arp",
+    "ic",
+    "m",
+    "b",
+    "c",
+];
+
+/// Catalog prefixes that [`normalize_with`] expands (`m31` → `m 31`).
+///
+/// [`PrefixTable::default`] holds the built-in list used by [`normalize`].
+/// Callers register extra prefixes with [`PrefixTable::with_prefix`]. Matching
+/// is longest-prefix-first, so a registered `"sh2"` wins over `"s"`.
+///
+/// ```
+/// use simbad_resolver::normalize::{normalize_with, PrefixTable};
+///
+/// let table = PrefixTable::default().with_prefix("hd");
+/// assert_eq!(normalize_with("HD209458", &table), "hd 209458");
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PrefixTable {
+    prefixes: Vec<String>,
+}
+
+impl Default for PrefixTable {
+    fn default() -> Self {
+        Self { prefixes: DEFAULT_PREFIXES.iter().map(|p| (*p).to_owned()).collect() }
+    }
+}
+
+impl PrefixTable {
+    /// A table with no prefixes (nothing is expanded).
+    #[must_use]
+    pub const fn empty() -> Self {
+        Self { prefixes: Vec::new() }
+    }
+
+    /// Register an extra prefix. It is lowercased; empty or duplicate
+    /// prefixes are ignored.
+    #[must_use]
+    pub fn with_prefix(mut self, prefix: &str) -> Self {
+        let p = prefix.trim().to_lowercase();
+        if !p.is_empty() && !self.prefixes.contains(&p) {
+            self.prefixes.push(p);
+            // Stable sort keeps registration order among equal lengths.
+            self.prefixes.sort_by_key(|x| std::cmp::Reverse(x.len()));
+        }
+        self
+    }
+
+    /// The registered prefixes, longest first.
+    #[must_use]
+    pub fn prefixes(&self) -> &[String] {
+        &self.prefixes
+    }
+}
+
 /// Expand catalog prefix shorthands so `m31` becomes `m 31` etc.
 ///
 /// The pattern is: a known prefix immediately followed by a digit, with no
 /// space in between. We insert a single space. If a space already separates
 /// the prefix from the number, the result is unchanged.
-fn expand_prefixes(s: &str) -> String {
-    // Ordered from longest prefix to shortest to avoid ambiguity.
-    const PREFIXES: &[&str] = &[
-        "abell",
-        "sharpless",
-        "barnard",
-        "openngc",
-        "melotte",
-        "caldwell",
-        "ngc",
-        "lbn",
-        "ldn",
-        "vdb",
-        "sh2",
-        "mel",
-        "arp",
-        "ic",
-        "m",
-        "b",
-        "c",
-    ];
-
-    for prefix in PREFIXES {
-        if let Some(rest) = s.strip_prefix(prefix) {
+fn expand_prefixes(s: &str, table: &PrefixTable) -> String {
+    for prefix in &table.prefixes {
+        if let Some(rest) = s.strip_prefix(prefix.as_str()) {
             // `rest` must start with a digit for this to be a valid prefix expansion.
             if rest.starts_with(|c: char| c.is_ascii_digit()) {
                 return format!("{prefix} {rest}");
@@ -183,6 +247,42 @@ pub(crate) fn jaccard_normalized(a_norm: &str, b_norm: &str) -> f32 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn default_table_matches_normalize() {
+        let t = super::PrefixTable::default();
+        for q in ["M31", "ngc5457", "Sh2-155", "mel20", "abell426", "x12", " c 14 ", "ic1396"] {
+            assert_eq!(super::normalize_with(q, &t), super::normalize(q), "{q}");
+        }
+    }
+
+    #[test]
+    fn custom_prefix_expands_and_default_does_not() {
+        let t = super::PrefixTable::default().with_prefix("HD").with_prefix("hd");
+        assert_eq!(super::normalize_with("HD209458", &t), "hd 209458");
+        assert_eq!(super::normalize("HD209458"), "hd209458");
+        assert_eq!(t.prefixes().iter().filter(|p| *p == "hd").count(), 1);
+    }
+
+    #[test]
+    fn default_prefixes_are_longest_first() {
+        let t = super::PrefixTable::default();
+        assert!(t.prefixes().windows(2).all(|w| w[0].len() >= w[1].len()), "{:?}", t.prefixes());
+    }
+
+    #[test]
+    fn normalize_reuses_one_static_default_table() {
+        assert!(std::ptr::eq(super::default_table(), super::default_table()));
+    }
+
+    #[test]
+    fn longest_prefix_wins_and_empty_table_is_inert() {
+        let t = super::PrefixTable::default().with_prefix("m").with_prefix("m1");
+        assert_eq!(super::normalize_with("m12", &t), "m1 2");
+        let t = super::PrefixTable::default().with_prefix("mx");
+        assert_eq!(super::normalize_with("mx5", &t), "mx 5");
+        assert_eq!(super::normalize_with("m31", &super::PrefixTable::empty()), "m31");
+    }
+
     use super::*;
 
     // ── normalize ─────────────────────────────────────────────────────────────
