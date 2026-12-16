@@ -23,7 +23,7 @@ jobs:
       # other workflows, so CI would never run on the release PR. An App token
       # lets the release PR fire the CI workflow (unit tests) like any other PR.
       - name: Mint sjorsr-release-bot app token
-        uses: actions/create-github-app-token@v3
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
         id: app-token
         with:
           # App client id is stored as a repo/org variable; the PEM key as a secret.
@@ -53,7 +53,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
 
       - name: Authenticate to crates.io (Trusted Publishing / OIDC)
         uses: rust-lang/crates-io-auth-action@v1
