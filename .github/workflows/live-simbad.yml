@@ -1,3 +1,4 @@
+# Managed CI: do not edit job logic here. Change parameters, or the shared workflows in srobroek/ci-workflows.
 name: live-simbad
 
 # Live integration tests against the real CDS SIMBAD TAP service. Kept OUT of
@@ -31,12 +32,11 @@ jobs:
       - name: Cache cargo
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
 
-      # A SIMBAD outage is a third-party failure. It must not fail this run or block a release,
-      # so the test step may fail and the summary below says what happened. This workflow is
-      # not part of CI or of the release gate (heavy.yml): it only watches for upstream drift.
+      # This run is a monitor, outside CI and outside the release gate (heavy.yml). A failure here
+      # blocks no PR and no release, so a SIMBAD outage cannot hold up a release. The summary
+      # below says what failed.
       - name: Run live SIMBAD tests (#[ignore]-gated)
         id: live
-        continue-on-error: true
         run: cargo test --test live_simbad -- --ignored --nocapture
 
       - name: Summarize
