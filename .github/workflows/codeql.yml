@@ -18,4 +18,4 @@ jobs:
       security-events: write
       actions: read
     with:
-      languages: '["actions", "rust"]'
+      languages: '["actions", "python", "rust"]'
