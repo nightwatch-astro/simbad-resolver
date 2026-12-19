@@ -31,5 +31,26 @@ jobs:
       - name: Cache cargo
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
 
+      # A SIMBAD outage is a third-party failure. It must not fail this run or block a release,
+      # so the test step may fail and the summary below says what happened. This workflow is
+      # not part of CI or of the release gate (heavy.yml): it only watches for upstream drift.
       - name: Run live SIMBAD tests (#[ignore]-gated)
+        id: live
+        continue-on-error: true
         run: cargo test --test live_simbad -- --ignored --nocapture
+
+      - name: Summarize
+        if: ${{ always() }}
+        env:
+          OUTCOME: ${{ steps.live.outcome }}
+        run: |
+          if [ "$OUTCOME" = success ]; then
+            echo "Live SIMBAD tests passed." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning::Live SIMBAD tests did not pass (${OUTCOME}). The service may be down or its schema may have drifted."
+            {
+              echo "Live SIMBAD tests did not pass (${OUTCOME})."
+              echo
+              echo "This is non-blocking. A SIMBAD outage is external, and it does not block a PR or a release. Read the test step's log to tell an outage from schema drift."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
