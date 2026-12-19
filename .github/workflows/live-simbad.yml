@@ -1,3 +1,4 @@
+# Managed CI: do not edit job logic here. Change parameters, or the shared workflows in srobroek/ci-workflows.
 name: live-simbad
 
 # Live integration tests against the real CDS SIMBAD TAP service. Kept OUT of
@@ -31,5 +32,25 @@ jobs:
       - name: Cache cargo
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
 
+      # This run is a monitor, outside CI and outside the release gate (heavy.yml). A failure here
+      # blocks no PR and no release, so a SIMBAD outage cannot hold up a release. The summary
+      # below says what failed.
       - name: Run live SIMBAD tests (#[ignore]-gated)
+        id: live
         run: cargo test --test live_simbad -- --ignored --nocapture
+
+      - name: Summarize
+        if: ${{ always() }}
+        env:
+          OUTCOME: ${{ steps.live.outcome }}
+        run: |
+          if [ "$OUTCOME" = success ]; then
+            echo "Live SIMBAD tests passed." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning::Live SIMBAD tests did not pass (${OUTCOME}). The service may be down or its schema may have drifted."
+            {
+              echo "Live SIMBAD tests did not pass (${OUTCOME})."
+              echo
+              echo "This is non-blocking. A SIMBAD outage is external, and it does not block a PR or a release. Read the test step's log to tell an outage from schema drift."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
