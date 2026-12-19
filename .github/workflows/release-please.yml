@@ -1,62 +1,58 @@
+# Managed CI: do not edit job logic here. Change parameters, or the shared workflows in srobroek/ci-workflows.
+#
+# The release App token (RELEASE_APP_CLIENT_ID, RELEASE_APP_BOT_LOGIN, RELEASE_APP_PRIVATE_KEY,
+# all org-wide) makes the release PR trigger CI like any other PR. Publishing stays in this
+# file: crates.io trusted publishing trusts this workflow's file name.
 name: release-please
 
 on:
   push:
     branches: [main]
 
-# No workflow-wide permissions; each job requests only what it needs.
 permissions: {}
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false # a half-finished publish is worse than a queued one
+
 jobs:
-  # Maintain the release PR (changelog + version bumps) and, on merge, cut the
-  # git tags + GitHub releases for the workspace crates.
   release-please:
-    runs-on: ubuntu-latest
+    uses: srobroek/ci-workflows/.github/workflows/release-please.yml@27d979ef9ecb8f83dadc5ff693a66b48b36ec86d # v1.2.0
     permissions:
       contents: write
       pull-requests: write
-    outputs:
-      releases_created: ${{ steps.release.outputs.releases_created }}
-    steps:
-      # Authenticate as the `sjorsr-release-bot` GitHub App rather than the
-      # default GITHUB_TOKEN: a PR opened with GITHUB_TOKEN does NOT trigger
-      # other workflows, so CI would never run on the release PR. An App token
-      # lets the release PR fire the CI workflow (unit tests) like any other PR.
-      - name: Mint sjorsr-release-bot app token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
-        id: app-token
-        with:
-          # App client id is stored as a repo/org variable; the PEM key as a secret.
-          # v3.1 deprecated `app-id` in favour of `client-id` (we store a client id).
-          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
-          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+    with:
+      app-client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+      bot-login: ${{ vars.RELEASE_APP_BOT_LOGIN }}
+    secrets:
+      app-private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
 
-      - name: Run release-please
-        uses: googleapis/release-please-action@v5
-        id: release
-        with:
-          token: ${{ steps.app-token.outputs.token }}
-          config-file: release-please-config.json
-          manifest-file: .release-please-manifest.json
-
-  # Publish to crates.io only when a release was just cut. Uses crates.io
-  # Trusted Publishing (OIDC): no long-lived CARGO_REGISTRY_TOKEN secret — the
-  # short-lived token is minted from the workflow's OIDC identity at run time.
+  # Stays local: publishing to crates.io is not in a shared block. It runs only when merging
+  # the release PR cut a release.
   publish:
     needs: release-please
-    if: ${{ needs.release-please.outputs.releases_created == 'true' }}
+    if: ${{ needs.release-please.outputs.release_created == 'true' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: read
-      id-token: write # required for the OIDC token exchange
+      id-token: write # OIDC token exchange for crates.io trusted publishing
+    env:
+      CARGO_TERM_COLOR: always
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.release-please.outputs.tag_name }} # build the released tag, not the branch tip
+          persist-credentials: false
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
 
-      - name: Authenticate to crates.io (Trusted Publishing / OIDC)
-        uses: rust-lang/crates-io-auth-action@v1
+      # Trusted publishing: exchange this workflow's OIDC identity for a
+      # short-lived crates.io token. No long-lived secret is stored.
+      - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
         id: auth
 
       - name: Publish to crates.io
