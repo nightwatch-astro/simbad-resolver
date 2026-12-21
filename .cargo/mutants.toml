@@ -1,0 +1,12 @@
+# cargo-mutants configuration (report-only; not a CI gate).
+# Run scoped, e.g.: cargo mutants --file src/normalize.rs --jobs 2 --no-shuffle --timeout 10
+exclude_globs = ["tests/**", "examples/**", "benches/**"]
+exclude_re = [
+    "impl (fmt::)?(Display|Debug) for",
+    "impl (core::)?fmt::(Display|Debug) for",
+    "<impl (fmt::)?(Display|Debug) for .*>::fmt",
+    ".*::fmt",
+    # `parse_basic_row` returns a 9-field tuple; its per-field `Some((..))`
+    # replacements multiply to ~27 000 mutants and add no signal.
+    "parse_basic_row -> .* with Some\\(\\(",
+]
