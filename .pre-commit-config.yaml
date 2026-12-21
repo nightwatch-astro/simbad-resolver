@@ -1,0 +1,69 @@
+---
+# prek hooks: the ci-workflows baseline (presets/prek in sjors-agentic/ci-workflows, docs/presets/hooks.md#baseline).
+default_install_hook_types:
+- pre-commit
+- commit-msg
+# Repo-specific: vendored agent tooling (spec-kit, skills), fuzz corpus inputs and the CLA bot's signatures file are not edited here; TODO-bead: lint or drop them upstream.
+exclude: ^(\.specify|\.agents|\.claude|\.codex|\.pi|tests/__fuzz__)/|^signatures/cla\.json$|(^|/)(CHANGELOG\.md|\.release-please-manifest\.json|package-lock\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|uv\.lock|poetry\.lock|Cargo\.lock|go\.sum)$
+repos:
+- repo: builtin
+  hooks:
+  - id: trailing-whitespace
+    args:
+    - --markdown-linebreak-ext=md
+  - id: end-of-file-fixer
+- repo: https://github.com/crate-ci/typos
+  rev: v1.53.0
+  hooks:
+  - id: typos
+    args:
+    - --force-exclude
+    exclude: (^|/)(testdata|vendor)/|\.(svg|map)$|\.min\.(js|css)$
+- repo: https://github.com/DavidAnson/markdownlint-cli2
+  rev: v0.25.0
+  hooks:
+  - id: markdownlint-cli2
+- repo: https://github.com/python-jsonschema/check-jsonschema
+  rev: 0.40.0
+  hooks:
+  - id: check-github-workflows
+  - id: check-github-actions
+  - id: check-renovate
+- repo: https://github.com/Mateusz-Grzelinski/actionlint-py
+  rev: v1.7.12.25
+  hooks:
+  - id: actionlint
+    args:
+    - -shellcheck=
+- repo: https://github.com/zizmorcore/zizmor-pre-commit
+  rev: v1.33.1
+  hooks:
+  - id: zizmor
+    # workflows are managed (do not edit): ci.yml and nightly.yml use ./ for the self-repository audit; TODO-bead: switch to $/ in ci-workflows
+    exclude: ^\.github/workflows/(ci|nightly)\.yml$
+    args:
+    - --offline
+- repo: local
+  hooks:
+  - id: gitleaks-staged
+    name: gitleaks (staged diff)
+    entry: 'bash -c ''[ -n "${CI:-}" ] && exit 0; gitleaks version >/dev/null 2>&1 || { echo "gitleaks is not installed:
+      staged diff not scanned" >&2; exit 0; }; exec gitleaks git --staged --redact --no-banner'''
+    language: system
+    pass_filenames: false
+    stages:
+    - pre-commit
+- repo: https://github.com/sjors-agentic/ci-workflows
+  rev: v2.1.0
+  hooks:
+  - id: close-keywords
+  - id: no-ai-attribution
+- repo: local
+  hooks:
+  - id: cargo-fmt
+    name: cargo fmt --check
+    entry: cargo fmt --all -- --check
+    language: system
+    types:
+    - rust
+    pass_filenames: false

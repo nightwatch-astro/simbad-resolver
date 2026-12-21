@@ -1,0 +1,12 @@
+# True false positives from astronomy identifiers and Rust names.
+[default.extend-words]
+# OT is the ObjectType alias in src/types.rs.
+ot = "ot"
+# NED is the NASA/IPAC Extragalactic Database.
+ned = "ned"
+# PN is the SIMBAD object type for planetary nebula.
+pn = "pn"
+# desig is a local variable for a designation.
+desig = "desig"
+# ba is the reverse similarity (b, a) in tests/properties.rs.
+ba = "ba"
