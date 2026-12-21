@@ -22,11 +22,14 @@ lanes:
       - "!.codex/**"
       - "!.pi/**"
       - "!signatures/cla.json"
-  # Offline tests (nextest, all features, doc tests). A path no list below names selects this lane
-  # (`**` first), so a new data file or tool never skips the suite. The exclusions are the known
-  # non-inputs: the vendored agent tooling, planning and licence prose, release and bot config and
-  # the hook configuration. The crate compiles README.md and docs/guide.md into its rustdoc
-  # (src/lib.rs `include_str!`), so those two are inputs again after the prose exclusions.
+  # Offline tests (nextest, all features, doc tests). A path no exclusion below names selects this
+  # lane (`**` first), so a new file of any kind, a renamed file or a new tool never skips the
+  # suite. The exclusions are known non-inputs, each named exactly or by a narrow glob: the vendored
+  # agent tooling, the planning directories (neither ships, `include` in Cargo.toml), the prose files
+  # that nothing compiles (named one by one, so a new Markdown file runs the suite), the ADR notes,
+  # and the release, bot and hook configuration. docs/ ships and README.md and docs/guide.md are
+  # compiled into the rustdoc (src/lib.rs `include_str!`), so they and any other docs/ file select
+  # the lane.
   rust:
     paths:
       - "**"
@@ -36,11 +39,14 @@ lanes:
       - "!.codex/**"
       - "!.pi/**"
       - "!specs/**"
-      - "!signatures/**"
-      - "!docs/**"
-      - "docs/guide.md"
-      - "!*.md"
-      - "README.md"
+      - "!signatures/cla.json"
+      - "!docs/adr/*.md"
+      - "!AGENTS.md"
+      - "!CHANGELOG.md"
+      - "!CLA.md"
+      - "!CONTRIBUTING.md"
+      - "!DECISIONS.md"
+      - "!RELEASING.md"
       - "!LICENSE"
       - "!.release-please-manifest.json"
       - "!release-please-config.json"
@@ -63,11 +69,14 @@ lanes:
       - "!.codex/**"
       - "!.pi/**"
       - "!specs/**"
-      - "!signatures/**"
-      - "!docs/**"
-      - "docs/guide.md"
-      - "!*.md"
-      - "README.md"
+      - "!signatures/cla.json"
+      - "!docs/adr/*.md"
+      - "!AGENTS.md"
+      - "!CHANGELOG.md"
+      - "!CLA.md"
+      - "!CONTRIBUTING.md"
+      - "!DECISIONS.md"
+      - "!RELEASING.md"
       - "!LICENSE"
       - "!.release-please-manifest.json"
       - "!release-please-config.json"
