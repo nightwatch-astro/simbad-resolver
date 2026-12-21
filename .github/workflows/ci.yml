@@ -11,6 +11,10 @@ on:
   pull_request:
     # edited: a retitled PR runs pr-title again. ready_for_review: ci-gate fails on a draft.
     # labeled: the ci:heavy label starts a run that includes the heavy tier.
+    # A body edit or a label other than ci:heavy starts a run that skips every job (the `if` on plan
+    # and ci-gate), so it neither reruns CI nor cancels the run for the head, and that run's
+    # ci-gate verdict stays the head's verdict. A title or base edit, new code, a reopen and a draft
+    # turned ready all still run in full, and so does a release PR (the bot-authored PR below).
     types: [opened, edited, synchronize, reopened, ready_for_review, labeled]
   # The merge queue runs CI on each entry; ci-gate is the required check there too.
   merge_group:
@@ -18,16 +22,21 @@ on:
 
 permissions: {}
 
-# A new push cancels the PR's older run. A retitle (edited) or a label run is a separate group that
-# is never cancelled, so it cannot cancel a code run and fail that run's ci-gate with `plan:
-# cancelled`. Other runs get their own group and are never cancelled.
+# A new push cancels the PR's older run. Other runs get their own group and are never cancelled.
+# A skipped run (see `on`) has a group of its own, so it cannot cancel the run for the head and
+# fail that run's ci-gate with `plan: cancelled`.
+# A release PR is the release bot's PR on a release-please-- branch, the shared planner's test
+# (ciwf scripts/ciwf/plan.py release_pr): the branch name alone does not count.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}${{ (github.event.action == 'edited' || github.event.action == 'labeled') && '-meta' || '' }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action != 'edited' && github.event.action != 'labeled' }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}${{ (github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'release-please--') && vars.RELEASE_APP_BOT_LOGIN != '' && github.event.pull_request.user.login == vars.RELEASE_APP_BOT_LOGIN) && ((github.event.action == 'edited' && !github.event.changes.title && !github.event.changes.base) || (github.event.action == 'labeled' && github.event.label.name != 'ci:heavy'))) && '-skipped' || '' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # Decides which lanes run. The lanes are in .github/ci-lanes.yml.
+  # Skipped, with everything after it, on an edit or label that changes nothing CI checks. A
+  # release PR always runs in full: rc-gate reads its newest CI run for the heavy gate.
   plan:
+    if: ${{ !(github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'release-please--') && vars.RELEASE_APP_BOT_LOGIN != '' && github.event.pull_request.user.login == vars.RELEASE_APP_BOT_LOGIN) && ((github.event.action == 'edited' && !github.event.changes.title && !github.event.changes.base) || (github.event.action == 'labeled' && github.event.label.name != 'ci:heavy'))) }}
     uses: sjors-agentic/ci-workflows/.github/workflows/plan.yml@0308ae804508bd405d77868001da64adb1812953 # v3.0.0
     permissions:
       contents: read
@@ -104,6 +113,10 @@ jobs:
       - name: Docs
         run: cargo doc --workspace --all-features --no-deps --locked
 
+  # Selected on a release PR too (release-pr-lanes). v3.0.0 supply-chain.yml takes no `ref` input
+  # and checks out the PR merge commit, so its file scanners audit that tree, not the release head
+  # that heavy / heavy-gate certifies; dependency-review compares the event's base and head SHAs.
+  # Scanning the exact head is a central change (CENTRAL: supply-chain.yml needs a ref input).
   supply-chain:
     needs: plan
     if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes)['supply-chain'] }}
@@ -143,12 +156,13 @@ jobs:
       contents: read
     with:
       # Fuzz stays off pull requests: the ci:heavy label on an ordinary PR runs the suite without
-      # the Bolero replay binary. A release PR (its head branch is release-please--*) and every
-      # non-PR run (nightly, dispatch, RC) run it unfiltered.
-      skip-fuzz: ${{ github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release-please--') }}
+      # the Bolero replay binary. A release PR (the release bot's, on a release-please-- branch;
+      # a human's PR on that branch name does not count) and every non-PR run (nightly, dispatch,
+      # RC) run it unfiltered.
+      skip-fuzz: ${{ github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'release-please--') && vars.RELEASE_APP_BOT_LOGIN != '' && github.event.pull_request.user.login == vars.RELEASE_APP_BOT_LOGIN) }}
 
   ci-gate:
-    if: ${{ always() }}
+    if: ${{ always() && !(github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'release-please--') && vars.RELEASE_APP_BOT_LOGIN != '' && github.event.pull_request.user.login == vars.RELEASE_APP_BOT_LOGIN) && ((github.event.action == 'edited' && !github.event.changes.title && !github.event.changes.base) || (github.event.action == 'labeled' && github.event.label.name != 'ci:heavy'))) }}
     needs: [plan, lint, rust, docs, supply-chain, security, secrets-scan, pr-title, heavy]
     uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate.yml@0308ae804508bd405d77868001da64adb1812953 # v3.0.0
     permissions: {}
