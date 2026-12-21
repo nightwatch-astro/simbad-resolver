@@ -10,6 +10,9 @@
 //! shaped so the interesting branch (catalog-prefix expansion, quoted fields,
 //! shared tokens, in-range coordinates) is reached on most cases.
 
+mod common;
+
+use common::seeded_config;
 use proptest::prelude::*;
 use simbad_resolver::caldwell::{caldwell_to_designation, entry_count, parse_caldwell_number};
 use simbad_resolver::identity::{namespace, target_id_from_designation};
@@ -62,6 +65,8 @@ fn any_query() -> impl Strategy<Value = String> {
 }
 
 proptest! {
+    #![proptest_config(seeded_config(256))]
+
     /// `normalize` is idempotent: feeding its output back in changes nothing.
     #[test]
     fn normalize_is_idempotent(query in any_query()) {
@@ -119,8 +124,12 @@ proptest! {
     #[test]
     fn tokenize_is_sorted_unique_and_stable(text in ascii_text()) {
         let tokens = tokenize(&text);
+        // Exactly the distinct input words, sorted: an empty or partial result fails.
+        let mut words: Vec<&str> = text.split_whitespace().collect();
+        words.sort_unstable();
+        words.dedup();
+        prop_assert_eq!(&tokens, &words);
         prop_assert!(tokens.windows(2).all(|w| w[0] < w[1]), "{tokens:?}");
-        prop_assert!(tokens.iter().all(|t| !t.is_empty() && !t.contains(char::is_whitespace)));
         let joined = tokens.join(" ");
         prop_assert_eq!(tokenize(&joined), tokens);
     }
@@ -138,6 +147,8 @@ fn word_list() -> impl Strategy<Value = String> {
 }
 
 proptest! {
+    #![proptest_config(seeded_config(256))]
+
     /// Token-set similarity lies in `[0, 1]` and is symmetric.
     #[test]
     fn similarity_is_bounded_and_symmetric(a in word_list(), b in word_list()) {
@@ -183,6 +194,8 @@ proptest! {
 }
 
 proptest! {
+    #![proptest_config(seeded_config(256))]
+
     /// Quoting then `unquote` returns the original text, for any text that has
     /// no double quote of its own.
     #[test]
@@ -255,6 +268,8 @@ fn row_strategy() -> impl Strategy<Value = Row> {
 }
 
 proptest! {
+    #![proptest_config(seeded_config(256))]
+
     /// `parse_basic_row(render(row)) == row` for in-range coordinates, with
     /// absent optional columns staying `None` (never `0`).
     #[test]

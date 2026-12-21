@@ -315,8 +315,12 @@ async fn flush_persists_every_prior_eventual_batch_across_reopen() {
 async fn search_blank_query_is_empty(store: Store) {
     let cache = store.cache();
     seeded(&cache).await;
-    let blank = cache.search("   ", 20).await.unwrap();
-    assert!(blank.is_empty(), "blank query returned {blank:?}");
+    // `%` normalizes to an empty query; testing the raw string would let it
+    // through and match every alias.
+    for query in ["   ", "%", " % "] {
+        let blank = cache.search(query, 20).await.unwrap();
+        assert!(blank.is_empty(), "blank query {query:?} returned {blank:?}");
+    }
     let zero = cache.search("M31", 0).await.unwrap();
     assert!(zero.is_empty(), "zero limit returned {zero:?}");
 }

@@ -133,6 +133,7 @@ impl CachedTarget {
     /// };
     /// let eq = target.position()?;
     /// assert!((eq.ra().degrees() - 10.684_708).abs() < 1e-6);
+    /// assert!((eq.dec().degrees() - 41.268_75).abs() < 1e-6);
     /// # Ok(()) }
     /// ```
     pub fn position(&self) -> skymath::Result<skymath::Equatorial> {
@@ -652,6 +653,22 @@ pub trait Queue: Send + Sync {
 mod tests {
     use super::*;
     use crate::types::AliasKind;
+
+    /// Literal queue-state spellings. Old queue rows hold these strings, so a
+    /// rename in both `as_wire` and `from_wire` must fail here.
+    #[test]
+    fn pending_state_wire_spellings_are_literal() {
+        let rows = [
+            (PendingState::Pending, "pending"),
+            (PendingState::Resolved, "resolved"),
+            (PendingState::Unresolved, "unresolved"),
+        ];
+        for (state, wire) in rows {
+            assert_eq!(state.as_wire(), wire, "{state:?} as_wire");
+            assert_eq!(PendingState::from_wire(wire), Some(state), "{wire} from_wire");
+        }
+        assert_eq!(PendingState::from_wire("bogus"), None);
+    }
 
     #[test]
     fn cached_target_to_identity_preserves_the_identity_fields() {

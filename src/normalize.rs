@@ -249,6 +249,12 @@ pub(crate) fn jaccard_normalized(a_norm: &str, b_norm: &str) -> f32 {
 mod tests {
     use super::*;
 
+    /// `normalize` must reuse one built table; a per-call (leaked) table fails.
+    #[test]
+    fn normalize_reuses_one_static_default_table() {
+        assert!(std::ptr::eq(default_table(), default_table()));
+    }
+
     #[test]
     fn custom_prefix_expands_and_default_does_not() {
         let t = PrefixTable::default().with_prefix("HD").with_prefix("hd");

@@ -5,14 +5,18 @@
 //! Bolero harnesses for the pure parsers: name normalisation, token sets, the
 //! TSV wire helpers, and the Caldwell lookup.
 //!
-//! Under `cargo test`/`cargo nextest` each harness replays its corpus and runs
-//! a bounded number of random inputs. `cargo bolero test <name>` fuzzes it
-//! without that bound.
+//! Under `cargo test`/`cargo nextest` each harness replays only the committed
+//! corpus in `tests/__fuzz__/<harness>/corpus`, so a PR run is deterministic.
+//! Random exploration is opt-in: set `BOLERO_RANDOM_ITERATIONS=<n>` (the stress
+//! profile) or run `cargo bolero test <name>`. The corpus files are fixed
+//! pseudo-random bytes; every typed harness maps any bytes onto inputs that
+//! reach its success path, so a constant-returning mutant fails the replay.
 //!
 //! Invariants: nothing panics on arbitrary text; `normalize` output is
-//! canonical; an accepted TSV row has in-range coordinates; a structured row
-//! (typed numbers rendered to TSV) is accepted exactly when its coordinates
-//! are in range.
+//! canonical and keeps every ASCII digit; a name is fully similar to itself;
+//! a structured row (typed numbers rendered to TSV) is accepted exactly when
+//! its coordinates are in range, and then carries every field back unchanged;
+//! every mapped Caldwell number has a designation.
 
 use simbad_resolver::caldwell::{caldwell_to_designation, parse_caldwell_number};
 use simbad_resolver::normalize::{normalize, token_set_similarity, tokenize};
@@ -20,28 +24,38 @@ use simbad_resolver::wire::{
     collapse_spaces, parse_basic_row, parse_optional_i16, parse_optional_mag, unquote,
 };
 
-const ITERATIONS: usize = 300;
+/// Zero random iterations: PR runs replay the committed corpus only. The
+/// `BOLERO_RANDOM_ITERATIONS` environment variable overrides it for stress runs.
+const REPLAY_ONLY: usize = 0;
 
 #[test]
 fn fuzz_normalize_and_tokens() {
-    bolero::check!().with_type::<(String, String)>().with_iterations(ITERATIONS).for_each(
+    bolero::check!().with_type::<(String, String)>().with_iterations(REPLAY_ONLY).for_each(
         |(a, b)| {
             let out = normalize(a);
             assert_eq!(out.trim(), out.as_str());
             assert!(!out.contains("  "));
             assert!(out.chars().all(|c| c == ' ' || c.is_alphanumeric()));
+            // ASCII digits survive normalisation (it may only add digits, via NFKC).
+            let digits = |text: &str| text.chars().filter(char::is_ascii_digit).count();
+            assert!(digits(&out) >= digits(a), "{a:?} -> {out:?}");
+            assert_eq!(normalize(&out), out, "normalize is idempotent");
             let tokens = tokenize(&out);
             assert!(tokens.windows(2).all(|w| w[0] < w[1]));
+            assert_eq!(tokens.is_empty(), out.is_empty());
             let score = token_set_similarity(a, b);
             assert!((0.0..=1.0).contains(&score));
             assert!((score - token_set_similarity(b, a)).abs() < f32::EPSILON);
+            let self_score = token_set_similarity(a, a);
+            let expected = if tokens.is_empty() { 0.0 } else { 1.0 };
+            assert!((self_score - expected).abs() < f32::EPSILON, "{a:?}: {self_score}");
         },
     );
 }
 
 #[test]
 fn fuzz_wire_helpers_on_arbitrary_text() {
-    bolero::check!().with_type::<String>().with_iterations(ITERATIONS).for_each(|text| {
+    bolero::check!().with_type::<String>().with_iterations(REPLAY_ONLY).for_each(|text| {
         let collapsed = collapse_spaces(text);
         assert_eq!(collapse_spaces(&collapsed), collapsed);
         let _ = unquote(text);
@@ -55,32 +69,55 @@ fn fuzz_wire_helpers_on_arbitrary_text() {
 }
 
 /// Typed fields rendered to a TSV line reach the success path of
-/// `parse_basic_row`; it must accept the row exactly when ra and dec are in range.
+/// `parse_basic_row` for any bytes: ra spans -10..370 and dec -100..100, so
+/// most rows are in range and some are not. It must accept a row exactly when
+/// ra and dec are in range, and then return each field unchanged.
 #[test]
 fn fuzz_basic_row_from_typed_fields() {
     bolero::check!()
-        .with_type::<(i64, f64, f64, Option<f64>, Option<f64>, Option<f64>, Option<i16>)>()
-        .with_iterations(ITERATIONS)
-        .for_each(|&(oid, ra, dec, v, major, minor, angle)| {
-            let opt = |value: Option<f64>| value.map(|x| x.to_string()).unwrap_or_default();
+        .with_type::<(i64, u32, u32, Option<u32>, Option<u32>, Option<u32>, Option<i16>)>()
+        .with_iterations(REPLAY_ONLY)
+        .for_each(|&(oid, ra_raw, dec_raw, v_raw, major_raw, minor_raw, angle)| {
+            let ra = f64::from(ra_raw % 380_000) / 1000.0 - 10.0;
+            let dec = f64::from(dec_raw % 200_000) / 1000.0 - 100.0;
+            let milli = |raw: Option<u32>| raw.map(|x| f64::from(x % 1_000_000) / 1000.0);
+            let (v, major, minor) = (milli(v_raw), milli(major_raw), milli(minor_raw));
+            let render = |value: Option<f64>| value.map(|x| x.to_string()).unwrap_or_default();
             let line = format!(
                 "{oid}\t\"M  31\"\t{ra}\t{dec}\t\"G\"\t{}\t{}\t{}\t{}",
-                opt(v),
-                opt(major),
-                opt(minor),
+                render(v),
+                render(major),
+                render(minor),
                 angle.map(|x| x.to_string()).unwrap_or_default()
             );
             let in_range = (0.0..360.0).contains(&ra) && (-90.0..=90.0).contains(&dec);
-            assert_eq!(parse_basic_row(&line).is_some(), in_range, "{line:?}");
+            let parsed = parse_basic_row(&line);
+            assert_eq!(parsed.is_some(), in_range, "{line:?}");
+            if let Some(row) = parsed {
+                assert_eq!(
+                    row,
+                    (oid, "M  31".to_owned(), ra, dec, "G".to_owned(), v, major, minor, angle),
+                    "{line:?}"
+                );
+            }
         });
 }
 
+/// `C1..=C109` all map to a designation except C99 (the Coalsack has none);
+/// everything else, including `0`, maps to `None`. Raw bytes are folded into
+/// `0..=127` so most inputs land in the mapped range.
 #[test]
 fn fuzz_caldwell_lookup() {
-    bolero::check!().with_type::<u16>().with_iterations(ITERATIONS).for_each(|&n| {
-        if let Some(designation) = caldwell_to_designation(n) {
-            assert!((1..=109).contains(&n));
-            assert_ne!(designation, "");
+    bolero::check!().with_type::<u8>().with_iterations(REPLAY_ONLY).for_each(|&raw| {
+        let n = u16::from(raw % 128);
+        let designation = caldwell_to_designation(n);
+        if (1..=109).contains(&n) && n != 99 {
+            let designation = designation.expect("mapped Caldwell number has a designation");
+            assert!(!designation.is_empty(), "C{n}");
+            assert_eq!(parse_caldwell_number(&format!("C{n}")), Some(n));
+            assert_eq!(parse_caldwell_number(&format!("Caldwell {n}")), Some(n));
+        } else {
+            assert_eq!(designation, None, "C{n}");
         }
     });
 }

@@ -56,6 +56,11 @@ async fn cone_search_returns_matches_nearest_first() {
     let matches =
         resolver().resolve_position(10.684_708, 41.268_75, 0.05, 5).await.expect("cone search");
     assert!(!matches.is_empty(), "expected at least one match near M 31");
+    assert!(
+        matches.iter().any(|m| m.identity.primary_designation == "M 31"),
+        "M 31 must be among the matches, got {:?}",
+        matches.iter().map(|m| &m.identity.primary_designation).collect::<Vec<_>>()
+    );
     for w in matches.windows(2) {
         assert!(w[0].separation_deg <= w[1].separation_deg, "nearest-first ordering");
     }

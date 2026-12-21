@@ -100,6 +100,27 @@ async fn resolve_single_object_returns_full_identity() {
     assert!(identity.aliases.iter().any(|a| a.alias == "M 31"));
 }
 
+/// A point source has no galdim measurement: the name path must carry the
+/// three empty columns through identity assembly as `None`, not as `0`.
+#[tokio::test]
+async fn resolve_point_source_has_no_galdim() {
+    const POINT_SOURCE_BASIC_TSV: &str =
+        "oid\tmain_id\tra\tdec\totype_txt\tV\tgaldim_majaxis\tgaldim_minaxis\tgaldim_angle\n\
+        222\t\"NGC 206\"\t10.9\t40.7\t\"OpC\"\t\t\t\t\n";
+    const POINT_SOURCE_ALIAS_TSV: &str = "id\n\"NGC  206\"\n";
+    let server = MockServer::start().await;
+    mount_find(&server, POINT_SOURCE_BASIC_TSV).await;
+    mount_aliases(&server, POINT_SOURCE_ALIAS_TSV).await;
+
+    let identity = resolver(&server).resolve("NGC 206").await.expect("NGC 206 resolves");
+
+    assert_eq!(identity.simbad_oid, Some(222));
+    assert_eq!(identity.object_type, ObjectType::OpenCluster);
+    assert_eq!(identity.galdim_majaxis_arcmin, None);
+    assert_eq!(identity.galdim_minaxis_arcmin, None);
+    assert_eq!(identity.galdim_angle_deg, None);
+}
+
 #[tokio::test]
 async fn resolve_zero_rows_is_not_found() {
     let server = MockServer::start().await;

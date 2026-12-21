@@ -6,8 +6,11 @@
 //! `upsert` comes back unchanged (aliases deduped by normalised form), both
 //! from the in-memory store and across a close and reopen of a file store.
 
+mod common;
+
 use std::sync::atomic::{AtomicU32, Ordering};
 
+use common::seeded_config;
 use proptest::prelude::*;
 use simbad_resolver::identity::namespace;
 use simbad_resolver::normalize::normalize;
@@ -113,7 +116,7 @@ fn assert_round_trip(input: &ResolvedIdentity, stored: &simbad_resolver::CachedT
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(16))]
+    #![proptest_config(seeded_config(16))]
 
     /// In-memory: `upsert` reports `Inserted`, and `get_by_id`,
     /// `get_by_normalized` and `get_by_simbad_oid` all return the same target.
@@ -142,7 +145,7 @@ proptest! {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(8))]
+    #![proptest_config(seeded_config(8))]
 
     /// File-backed: the identity survives dropping the store and reopening
     /// the same file.

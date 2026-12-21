@@ -183,6 +183,22 @@ mod tests {
         assert_eq!(c.timeout, Duration::from_secs(30));
     }
 
+    /// `new` must derive its namespace from the caller's seed, not a constant.
+    #[test]
+    fn new_derives_namespace_from_the_seed() {
+        for seed in ["my-app.targets", "other-app.targets"] {
+            assert_eq!(
+                ResolverConfig::new(seed).namespace,
+                crate::identity::namespace(seed),
+                "{seed}"
+            );
+        }
+        assert_ne!(
+            ResolverConfig::new("my-app.targets").namespace,
+            ResolverConfig::new("other-app.targets").namespace
+        );
+    }
+
     #[test]
     fn fuzzy_is_disabled_by_default() {
         assert_eq!(ResolverConfig::new("x").fuzzy_min_score, None);

@@ -303,3 +303,40 @@ async fn fuzzy_config_does_not_leak_into_resolve() {
     assert_eq!(hits.len(), 1);
     assert_eq!(hits[0].rank, RANK_FUZZY);
 }
+
+/// SC-006: a file-backed facade persists what it resolved. A fresh facade at
+/// the same path, with a resolver that has no answers, serves the alias from
+/// the file. An in-memory fallback in the `File` arm would resolve nothing.
+#[tokio::test]
+async fn file_backed_facade_survives_drop_and_reopen() {
+    let path = std::env::temp_dir()
+        .join(format!("simbad-resolver-facade-{}-reopen.redb", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    let config = || ResolverConfig::new("test.targets");
+
+    let first = SimbadResolver::new(
+        FakeResolver::new().with_response("M 31", m31()),
+        CacheBackend::file(&path),
+        config(),
+    )
+    .expect("open file-backed facade");
+    let Resolution::Resolved(online) = first.resolve("M31").await.unwrap() else {
+        panic!("expected resolved online")
+    };
+    drop(first);
+
+    let second = SimbadResolver::new(
+        FakeResolver::new(),
+        CacheBackend::file(&path),
+        config().with_online(false),
+    )
+    .expect("reopen file-backed facade");
+    let result = second.resolve("NGC 224").await.unwrap();
+    let _ = std::fs::remove_file(&path);
+    let Resolution::Resolved(cached) = result else {
+        panic!("alias must resolve offline from the reopened file, got {result:?}")
+    };
+    assert_eq!(cached.id, online.id);
+    assert_eq!(cached.primary_designation, "M 31");
+    assert_eq!(second.resolver().call_count(), 0, "served from the file, no resolver call");
+}

@@ -7,6 +7,9 @@ exclude_re = [
     "<impl (fmt::)?(Display|Debug) for .*>::fmt",
     ".*::fmt",
     # `parse_basic_row` returns a 9-field tuple; its per-field `Some((..))`
-    # replacements multiply to ~27 000 mutants and add no signal.
+    # replacements multiply to ~27 000 mutants. This filter skips them all, so
+    # mutant totals from this config are filtered, not complete. A wrong-field
+    # return (swapping major and minor axis) is rejected by `basic_row_round_trips`
+    # and `fuzz_basic_row_from_typed_fields`.
     "parse_basic_row -> .* with Some\\(\\(",
 ]
