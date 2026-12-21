@@ -1,8 +1,67 @@
+# Lane selection for .github/workflows/ci.yml (plan.yml, docs/plan.md).
+#
+# `paths` apply on pull requests only. Every other event (merge queue, push, nightly, dispatch)
+# runs every lane of its tiers, because `force` selects all lanes there. The merge queue
+# therefore runs the full offline suite; a pull request narrows to the files below.
+#
+# This is one crate, so a source edit selects the crate and nothing subdivides it. The crate
+# compiles README.md and docs/guide.md into its rustdoc (src/lib.rs `include_str!`), so those two
+# files select the Rust lanes; other planning prose (specs/, docs/adr/, ...) does not.
 lanes:
-  lint: {tier: pr, events: [pull_request]}
-  # Test and rustdoc.
-  rust: {}
-  # The heavy tier: release verification. No paths: a heavy lane takes none.
+  # Lint runs the prek hooks (typos, markdownlint, workflow linters) as well as fmt and clippy, so
+  # it also follows every Markdown file and the hook configuration. It skips only files that no
+  # hook reads: the vendored agent tooling, signatures/ and the licence.
+  lint:
+    tier: pr
+    events: [pull_request]
+    paths:
+      - "**"
+      - "!.specify/**"
+      - "!.agents/**"
+      - "!.claude/**"
+      - "!.codex/**"
+      - "!.pi/**"
+      - "!signatures/**"
+      - "!LICENSE"
+  # Offline tests (nextest, all features, doc tests).
+  rust:
+    paths:
+      - "src/**"
+      - "tests/**"
+      - "examples/**"
+      - "benches/**"
+      - "README.md"
+      - "docs/guide.md"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "build.rs"
+      - "rust-toolchain.toml"
+      - ".cargo/**"
+      - ".config/**"
+      - "clippy.toml"
+      - "rustfmt.toml"
+      - "Taskfile.yml"
+      - ".taskrc.yml"
+      - ".github/**"
+  # rustdoc with warnings denied: the same inputs as the tests.
+  docs:
+    paths:
+      - "src/**"
+      - "tests/**"
+      - "examples/**"
+      - "benches/**"
+      - "README.md"
+      - "docs/guide.md"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "build.rs"
+      - "rust-toolchain.toml"
+      - ".cargo/**"
+      - "clippy.toml"
+      - "rustfmt.toml"
+      - ".github/**"
+  # The heavy tier: the full offline suite and the packaging check, on a release PR head, nightly,
+  # dispatch and the ci:heavy label. No paths: a heavy lane takes none.
   heavy:
     tier: heavy
   supply-chain: {}
@@ -10,3 +69,10 @@ lanes:
   secrets-scan: {}
   pr-title:
     events: [pull_request]
+# Setting `force` replaces the default, so every event is listed. A forced lane ignores `paths`
+# (never its tier or `events`): the merge queue and the other events run the whole suite.
+force:
+  push: all
+  schedule: all
+  workflow_dispatch: all
+  merge_group: all

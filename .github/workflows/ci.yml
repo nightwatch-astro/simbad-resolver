@@ -31,8 +31,12 @@ jobs:
       contents: read
     with:
       bot-login: ${{ vars.RELEASE_APP_BOT_LOGIN }}
-      # The old workflow tested every release PR, so keep the local jobs on them.
-      release-pr-lanes: '["lint","rust"]'
+      # A release PR runs lint and the heavy tier. The heavy tier (heavy.yml) runs the full offline
+      # suite and the packaging check on the PR head, so rust and docs would only repeat it. The
+      # files a release PR rewrites are the release notes, the manifest and the version in
+      # Cargo.toml and Cargo.lock.
+      release-pr-lanes: '["lint"]'
+      release-pr-files: '["CHANGELOG.md","**/CHANGELOG.md",".release-please-manifest.json","Cargo.toml","Cargo.lock"]'
 
   # The crate's `check` task (Taskfile.yml): cargo fmt --check and clippy -D warnings on all
   # targets and features, with --locked. lint.yml also runs the prek hooks on the change.
@@ -46,19 +50,36 @@ jobs:
       languages: '["rust"]'
       task: check
 
-  # Stays local until the next change moves the tests to the shared test.yml. The tests are
-  # offline: live SIMBAD tests are #[ignore]-gated.
+  # Offline tests: live SIMBAD tests are #[ignore]-gated. One nextest shard with all features, the
+  # doc tests and JUnit. A pull request skips the Bolero fuzz replay binary (fuzz stays off PRs);
+  # the merge queue, pushes, nightly and the release PR's heavy tier run the unfiltered suite.
   rust:
-    name: test · docs
+    name: test
     needs: plan
     if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes).rust }}
+    uses: sjors-agentic/ci-workflows/.github/workflows/test.yml@0308ae804508bd405d77868001da64adb1812953 # v3.0.0
+    permissions:
+      contents: read
+    with:
+      runner: nextest
+      shards: 1
+      features: all-features
+      doctests: true
+      setup: '{"install": "none"}'
+      args: ${{ github.event_name == 'pull_request' && '-E "not binary(fuzz_parse)"' || '' }}
+
+  # Stays local: no shared block checks rustdoc. It runs beside the tests, not after them.
+  docs:
+    name: docs
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes).docs }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     permissions:
       contents: read
     env:
       CARGO_TERM_COLOR: always
-      RUSTFLAGS: "-D warnings"
+      RUSTDOCFLAGS: "-D warnings"
       # No incremental artifacts (sccache cannot cache them).
       CARGO_INCREMENTAL: "0"
     steps:
@@ -77,13 +98,8 @@ jobs:
         with:
           install: none
 
-      - name: Test (offline; live SIMBAD tests are #[ignore]-gated)
-        run: cargo test --workspace --all-features
-
       - name: Docs
-        env:
-          RUSTDOCFLAGS: "-D warnings"
-        run: cargo doc --workspace --all-features --no-deps
+        run: cargo doc --workspace --all-features --no-deps --locked
 
   supply-chain:
     needs: plan
@@ -125,7 +141,7 @@ jobs:
 
   ci-gate:
     if: ${{ always() }}
-    needs: [plan, lint, rust, supply-chain, security, secrets-scan, pr-title, heavy]
+    needs: [plan, lint, rust, docs, supply-chain, security, secrets-scan, pr-title, heavy]
     uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate.yml@0308ae804508bd405d77868001da64adb1812953 # v3.0.0
     permissions: {}
     with:
