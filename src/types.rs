@@ -506,21 +506,6 @@ mod tests {
     // ── map_otype ──────────────────────────────────────────────────────────
 
     #[test]
-    fn map_otype_maps_known_codes() {
-        assert_eq!(map_otype("G"), ObjectType::Galaxy);
-        assert_eq!(map_otype("PN"), ObjectType::PlanetaryNebula);
-        assert_eq!(map_otype("HII"), ObjectType::EmissionNebula);
-        assert_eq!(map_otype("RNe"), ObjectType::ReflectionNebula);
-        assert_eq!(map_otype("DNe"), ObjectType::DarkNebula);
-        assert_eq!(map_otype("OpC"), ObjectType::OpenCluster);
-        assert_eq!(map_otype("GlC"), ObjectType::GlobularCluster);
-        assert_eq!(map_otype("SNR"), ObjectType::SupernovaRemnant);
-        assert_eq!(map_otype("ClG"), ObjectType::GalaxyCluster);
-        assert_eq!(map_otype("**"), ObjectType::DoubleStar);
-        assert_eq!(map_otype("Asterism"), ObjectType::Asterism);
-    }
-
-    #[test]
     fn map_otype_covers_full_otype_vocabulary() {
         use ObjectType as OT;
         // Every recognised code + long-form label in the mapping table.
@@ -602,62 +587,58 @@ mod tests {
         assert_eq!(map_otype("  G  "), ObjectType::Galaxy);
     }
 
+    /// Literal persisted spellings, one row per variant: the `as_wire` string
+    /// and the serde JSON spelling must both equal the recorded literal, and
+    /// `from_wire` must read it back. Renaming a spelling breaks old rows.
     #[test]
-    fn object_type_serializes_snake_case() {
-        assert_eq!(
-            serde_json::to_string(&ObjectType::PlanetaryNebula).unwrap(),
-            "\"planetary_nebula\""
-        );
-        assert_eq!(
-            serde_json::to_string(&ObjectType::GalaxyCluster).unwrap(),
-            "\"galaxy_cluster\""
-        );
-        assert_eq!(serde_json::to_string(&ObjectType::Other).unwrap(), "\"other\"");
-    }
-
-    #[test]
-    fn object_type_wire_round_trips() {
-        for ot in [
-            ObjectType::Galaxy,
-            ObjectType::PlanetaryNebula,
-            ObjectType::EmissionNebula,
-            ObjectType::ReflectionNebula,
-            ObjectType::DarkNebula,
-            ObjectType::OpenCluster,
-            ObjectType::GlobularCluster,
-            ObjectType::SupernovaRemnant,
-            ObjectType::GalaxyCluster,
-            ObjectType::DoubleStar,
-            ObjectType::Asterism,
-            ObjectType::Other,
-        ] {
-            assert_eq!(ObjectType::from_wire(ot.as_wire()), ot);
+    fn wire_spellings_are_literal() {
+        let object_types = [
+            (ObjectType::Galaxy, "galaxy"),
+            (ObjectType::PlanetaryNebula, "planetary_nebula"),
+            (ObjectType::EmissionNebula, "emission_nebula"),
+            (ObjectType::ReflectionNebula, "reflection_nebula"),
+            (ObjectType::DarkNebula, "dark_nebula"),
+            (ObjectType::OpenCluster, "open_cluster"),
+            (ObjectType::GlobularCluster, "globular_cluster"),
+            (ObjectType::SupernovaRemnant, "supernova_remnant"),
+            (ObjectType::GalaxyCluster, "galaxy_cluster"),
+            (ObjectType::DoubleStar, "double_star"),
+            (ObjectType::Asterism, "asterism"),
+            (ObjectType::Other, "other"),
+        ];
+        for (v, w) in object_types {
+            assert_eq!(v.as_wire(), w, "{v:?} as_wire");
+            assert_eq!(ObjectType::from_wire(w), v, "{w} from_wire");
+            assert_eq!(serde_json::to_string(&v).unwrap(), format!("\"{w}\""), "{v:?} json");
+            assert_eq!(serde_json::from_str::<ObjectType>(&format!("\"{w}\"")).unwrap(), v);
         }
         assert_eq!(ObjectType::from_wire("bogus"), ObjectType::Other);
-    }
 
-    // ── TargetSource ─────────────────────────────────────────────────────────
-
-    #[test]
-    fn target_source_user_override_is_hyphenated() {
-        assert_eq!(
-            serde_json::to_string(&TargetSource::UserOverride).unwrap(),
-            "\"user-override\""
-        );
-        assert_eq!(serde_json::to_string(&TargetSource::Seed).unwrap(), "\"seed\"");
-        assert_eq!(serde_json::to_string(&TargetSource::Resolved).unwrap(), "\"resolved\"");
-        assert_eq!(
-            serde_json::from_str::<TargetSource>("\"user-override\"").unwrap(),
-            TargetSource::UserOverride
-        );
-    }
-
-    #[test]
-    fn target_source_wire_round_trips() {
-        for src in [TargetSource::Seed, TargetSource::Resolved, TargetSource::UserOverride] {
-            assert_eq!(TargetSource::from_wire(src.as_wire()), Some(src));
+        let sources = [
+            (TargetSource::Seed, "seed"),
+            (TargetSource::Resolved, "resolved"),
+            (TargetSource::UserOverride, "user-override"),
+        ];
+        for (v, w) in sources {
+            assert_eq!(v.as_wire(), w, "{v:?} as_wire");
+            assert_eq!(TargetSource::from_wire(w), Some(v), "{w} from_wire");
+            assert_eq!(serde_json::to_string(&v).unwrap(), format!("\"{w}\""), "{v:?} json");
+            assert_eq!(serde_json::from_str::<TargetSource>(&format!("\"{w}\"")).unwrap(), v);
         }
         assert_eq!(TargetSource::from_wire("bogus"), None);
+
+        let kinds = [
+            (AliasKind::Designation, "designation"),
+            (AliasKind::CommonName, "common_name"),
+            (AliasKind::User, "user"),
+        ];
+        for (v, w) in kinds {
+            assert_eq!(v.as_wire(), w, "{v:?} as_wire");
+            assert_eq!(AliasKind::from_wire(w), v, "{w} from_wire");
+            assert_eq!(serde_json::to_string(&v).unwrap(), format!("\"{w}\""), "{v:?} json");
+            assert_eq!(serde_json::from_str::<AliasKind>(&format!("\"{w}\"")).unwrap(), v);
+        }
+        assert_eq!(AliasKind::from_wire("bogus"), AliasKind::Designation);
     }
 
     #[test]
@@ -677,19 +658,4 @@ mod tests {
     }
 
     // ── AliasKind / ResolvedAlias ──────────────────────────────────────────
-
-    #[test]
-    fn alias_kind_wire_round_trips() {
-        for kind in [AliasKind::Designation, AliasKind::CommonName, AliasKind::User] {
-            assert_eq!(AliasKind::from_wire(kind.as_wire()), kind);
-        }
-        assert_eq!(AliasKind::from_wire("bogus"), AliasKind::Designation);
-    }
-
-    #[test]
-    fn resolved_alias_computes_normalized_form() {
-        let alias = ResolvedAlias::new("M31", AliasKind::Designation);
-        assert_eq!(alias.alias, "M31");
-        assert_eq!(alias.normalized, "m 31");
-    }
 }

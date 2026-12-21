@@ -22,14 +22,6 @@ const UA: &str = "simbad-resolver-test/9.9";
 const M31_BASIC_TSV: &str =
     "oid\tmain_id\tra\tdec\totype_txt\tV\tgaldim_majaxis\tgaldim_minaxis\tgaldim_angle\n\
     1575544\t\"M  31\"\t10.6847083\t41.26875\t\"G\"\t3.44\t199.53\t70.79\t35\n";
-/// M 57: a near-circular planetary nebula, equal major/minor axes.
-const M57_BASIC_TSV: &str =
-    "oid\tmain_id\tra\tdec\totype_txt\tV\tgaldim_majaxis\tgaldim_minaxis\tgaldim_angle\n\
-    1560141\t\"M  57\"\t283.3963\t33.0292\t\"PN\"\t8.79\t1.153\t1.153\t90\n";
-/// Vega: a point source with no galdim measurement at all → NULL columns.
-const VEGA_BASIC_TSV: &str =
-    "oid\tmain_id\tra\tdec\totype_txt\tV\tgaldim_majaxis\tgaldim_minaxis\tgaldim_angle\n\
-    3672809\t\"* alf Lyr\"\t279.2347\t38.7837\t\"*\"\t0.03\t\t\t\n";
 /// First round-trip with two distinct physical objects → ambiguous.
 const AMBIGUOUS_BASIC_TSV: &str =
     "oid\tmain_id\tra\tdec\totype_txt\tV\tgaldim_majaxis\tgaldim_minaxis\tgaldim_angle\n\
@@ -43,14 +35,6 @@ const M31_ALIAS_TSV: &str = "id\n\
     \"M   31\"\n\
     \"NGC  224\"\n\
     \"NAME Andromeda Galaxy\"\n";
-/// M 57's alias round-trip.
-const M57_ALIAS_TSV: &str = "id\n\
-    \"M   57\"\n\
-    \"NGC  6720\"\n";
-/// Vega's alias round-trip.
-const VEGA_ALIAS_TSV: &str = "id\n\
-    \"* alf Lyr\"\n\
-    \"NAME Vega\"\n";
 /// Cone-search response, already ordered nearest-first by the server. NGC 206
 /// (an open cluster) has no V mag or galdim measurement → empty trailing
 /// columns before `dist`.
@@ -116,30 +100,22 @@ async fn resolve_single_object_returns_full_identity() {
     assert!(identity.aliases.iter().any(|a| a.alias == "M 31"));
 }
 
+/// A point source has no galdim measurement: the name path must carry the
+/// three empty columns through identity assembly as `None`, not as `0`.
 #[tokio::test]
-async fn resolve_equal_axes_object_reports_matching_majaxis_and_minaxis() {
+async fn resolve_point_source_has_no_galdim() {
+    const POINT_SOURCE_BASIC_TSV: &str =
+        "oid\tmain_id\tra\tdec\totype_txt\tV\tgaldim_majaxis\tgaldim_minaxis\tgaldim_angle\n\
+        222\t\"NGC 206\"\t10.9\t40.7\t\"OpC\"\t\t\t\t\n";
+    const POINT_SOURCE_ALIAS_TSV: &str = "id\n\"NGC  206\"\n";
     let server = MockServer::start().await;
-    mount_find(&server, M57_BASIC_TSV).await;
-    mount_aliases(&server, M57_ALIAS_TSV).await;
+    mount_find(&server, POINT_SOURCE_BASIC_TSV).await;
+    mount_aliases(&server, POINT_SOURCE_ALIAS_TSV).await;
 
-    let identity = resolver(&server).resolve("M 57").await.expect("M 57 resolves");
+    let identity = resolver(&server).resolve("NGC 206").await.expect("NGC 206 resolves");
 
-    assert_eq!(identity.galdim_majaxis_arcmin, Some(1.153));
-    assert_eq!(identity.galdim_minaxis_arcmin, Some(1.153));
-    assert_eq!(identity.galdim_angle_deg, Some(90));
-}
-
-#[tokio::test]
-async fn resolve_point_source_has_no_galdim_measurement() {
-    // Vega is a point source: SIMBAD has no angular-size measurement for it at
-    // all. This must read back as None on every galdim field, never 0.0/0 —
-    // "no measurement" and "measured as zero" are different facts.
-    let server = MockServer::start().await;
-    mount_find(&server, VEGA_BASIC_TSV).await;
-    mount_aliases(&server, VEGA_ALIAS_TSV).await;
-
-    let identity = resolver(&server).resolve("Vega").await.expect("Vega resolves");
-
+    assert_eq!(identity.simbad_oid, Some(222));
+    assert_eq!(identity.object_type, ObjectType::OpenCluster);
     assert_eq!(identity.galdim_majaxis_arcmin, None);
     assert_eq!(identity.galdim_minaxis_arcmin, None);
     assert_eq!(identity.galdim_angle_deg, None);

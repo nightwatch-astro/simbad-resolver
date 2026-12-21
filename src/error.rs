@@ -87,16 +87,17 @@ mod tests {
     use super::ResolveError;
 
     #[test]
-    fn transient_variants() {
-        assert!(ResolveError::Network("down".to_owned()).is_transient());
-        assert!(ResolveError::Timeout(10).is_transient());
-        assert!(ResolveError::Disabled.is_transient());
-    }
-
-    #[test]
-    fn content_miss_variants_are_not_transient() {
-        assert!(!ResolveError::NotFound("x".to_owned()).is_transient());
-        assert!(!ResolveError::Ambiguous { query: "x".to_owned(), count: 2 }.is_transient());
-        assert!(!ResolveError::Parse("bad".to_owned()).is_transient());
+    fn only_network_timeout_and_disabled_are_transient() {
+        let cases = [
+            (ResolveError::Network("down".to_owned()), true),
+            (ResolveError::Timeout(10), true),
+            (ResolveError::Disabled, true),
+            (ResolveError::NotFound("x".to_owned()), false),
+            (ResolveError::Ambiguous { query: "x".to_owned(), count: 2 }, false),
+            (ResolveError::Parse("bad".to_owned()), false),
+        ];
+        for (error, transient) in cases {
+            assert_eq!(error.is_transient(), transient, "{error:?}");
+        }
     }
 }

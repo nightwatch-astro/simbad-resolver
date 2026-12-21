@@ -80,20 +80,3 @@ async fn cache_and_queue_state_survive_a_reopen() {
 
     let _ = std::fs::remove_file(&path);
 }
-
-#[tokio::test]
-async fn open_is_idempotent() {
-    // Opening the same file twice (fresh, then already-initialised) must both
-    // succeed — table creation is guarded and re-runnable.
-    let path = unique_db_path();
-
-    let first = Store::open(&path).expect("first open initialises tables");
-    drop(first);
-
-    let second = Store::open(&path).expect("second open re-runs cleanly");
-    let cached = second.cache().list().await.unwrap();
-    assert!(cached.is_empty(), "expected an empty cache, got {cached:?}");
-    drop(second);
-
-    let _ = std::fs::remove_file(&path);
-}

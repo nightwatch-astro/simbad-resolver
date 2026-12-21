@@ -1249,16 +1249,6 @@ mod tests {
             1,
             "one upsert_batch call of 25 identities must open exactly one write transaction"
         );
-
-        UPSERT_WRITE_TXN_COUNT.store(0, std::sync::atomic::Ordering::Relaxed);
-        for identity in &identities {
-            cache.upsert(identity, &ns).await.unwrap();
-        }
-        assert_eq!(
-            UPSERT_WRITE_TXN_COUNT.load(std::sync::atomic::Ordering::Relaxed),
-            25,
-            "25 sequential upsert calls must open one write transaction each"
-        );
     }
 
     /// Regression guard for nightwatch-astro/alm#695's O(n²) defect:

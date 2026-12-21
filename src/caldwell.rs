@@ -142,6 +142,18 @@ const CALDWELL: &[(u16, Option<&str>)] = &[
     (109, Some("NGC 3195")),
 ];
 
+// Compile-time guard: the table is C1..=C109 in order, which
+// `caldwell_to_designation` relies on to index directly.
+#[cfg(test)]
+const _: () = {
+    assert!(CALDWELL.len() == 109);
+    let mut i = 0;
+    while i < CALDWELL.len() {
+        assert!(CALDWELL[i].0 as usize == i + 1);
+        i += 1;
+    }
+};
+
 /// Resolve a Caldwell number (1–109) to a SIMBAD-resolvable designation.
 ///
 /// Returns `None` when `n` is outside `1..=109` or when the Caldwell object has
@@ -214,18 +226,6 @@ pub fn parse_caldwell_number(query: &str) -> Option<u16> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn has_full_caldwell_catalogue() {
-        assert_eq!(entry_count(), 109);
-    }
-
-    #[test]
-    fn table_is_contiguous_c1_to_c109() {
-        for (i, (num, _)) in CALDWELL.iter().enumerate() {
-            assert_eq!(*num as usize, i + 1, "entry {i} out of order");
-        }
-    }
 
     #[test]
     fn known_mappings() {

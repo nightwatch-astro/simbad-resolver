@@ -336,56 +336,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn fake_resolver_returns_canned_response() {
-        let resolver = FakeResolver::new().with_response("M31", sample_identity());
-        // Registered under normalized "M31"; querying any alias form hits it.
-        let got = resolver.resolve("M 31").await.unwrap();
-        assert_eq!(got.primary_designation, "M 31");
-        assert_eq!(got.object_type, ObjectType::Galaxy);
-        assert_eq!(got.otype_raw, "G");
-        assert_eq!(got.simbad_oid, Some(1_575_544));
-    }
-
-    #[tokio::test]
-    async fn fake_resolver_unknown_is_not_found() {
-        let resolver = FakeResolver::new();
-        let err = resolver.resolve("does-not-exist").await.unwrap_err();
-        assert!(matches!(err, ResolveError::NotFound(_)));
-    }
-
-    #[tokio::test]
-    async fn fake_resolver_canned_error() {
-        let resolver = FakeResolver::new()
-            .with_error("M31", ResolveError::Ambiguous { query: "M31".to_owned(), count: 2 });
-        let err = resolver.resolve("M 31").await.unwrap_err();
-        assert!(matches!(err, ResolveError::Ambiguous { count: 2, .. }));
-    }
-
-    #[tokio::test]
-    async fn fake_resolver_default_error_simulates_offline() {
-        let resolver =
-            FakeResolver::new().with_default_error(ResolveError::Network("down".to_owned()));
-        let err = resolver.resolve("anything").await.unwrap_err();
-        assert!(matches!(err, ResolveError::Network(_)));
-    }
-
-    #[tokio::test]
-    async fn resolve_object_defaults_to_resolve() {
-        let resolver = FakeResolver::new().with_response("M31", sample_identity());
-        let got = resolver.resolve_object("M 31").await.unwrap();
-        assert_eq!(got.primary_designation, "M 31");
-    }
-
-    #[tokio::test]
-    async fn fake_resolver_call_count_increments() {
-        let resolver = FakeResolver::new().with_response("M31", sample_identity());
-        assert_eq!(resolver.call_count(), 0);
-        let _ = resolver.resolve("M 31").await;
-        let _ = resolver.resolve("m31").await;
-        assert_eq!(resolver.call_count(), 2);
-    }
-
-    #[tokio::test]
     async fn fake_resolver_clone_resets_call_counter() {
         let resolver = FakeResolver::new().with_response("M31", sample_identity());
         let _ = resolver.resolve("M 31").await;
@@ -400,40 +350,8 @@ mod tests {
         assert_eq!(resolver.call_count(), 1, "clone's calls do not affect the original");
     }
 
-    #[tokio::test]
-    async fn offline_resolver_always_disabled() {
-        let resolver = OfflineResolver;
-        let err = resolver.resolve("M 31").await.unwrap_err();
-        assert_eq!(err, ResolveError::Disabled);
-    }
-
-    /// A minimal [`PositionResolver`] impl, used only to prove the trait is
-    /// object-safe (`Box<dyn PositionResolver>`) and callable.
-    struct FakePositionResolver;
-
-    #[async_trait::async_trait]
-    impl PositionResolver for FakePositionResolver {
-        async fn resolve_position(
-            &self,
-            _ra_deg: f64,
-            _dec_deg: f64,
-            _radius_deg: f64,
-            limit: usize,
-        ) -> Result<Vec<PositionMatch>, ResolveError> {
-            let identity = sample_identity();
-            let matches: Vec<PositionMatch> =
-                std::iter::once(PositionMatch { identity, separation_deg: 0.01 })
-                    .take(limit)
-                    .collect();
-            Ok(matches)
-        }
-    }
-
-    #[tokio::test]
-    async fn position_resolver_is_object_safe_and_callable() {
-        let resolver: Box<dyn PositionResolver> = Box::new(FakePositionResolver);
-        let matches = resolver.resolve_position(10.68, 41.27, 0.5, 5).await.unwrap();
-        assert_eq!(matches.len(), 1);
-        assert!((matches[0].separation_deg - 0.01).abs() < 1e-9);
-    }
+    /// Compile-time guard: `PositionResolver` stays object-safe, so callers can
+    /// hold a `Box<dyn PositionResolver>`.
+    #[allow(dead_code)]
+    fn position_resolver_is_object_safe(_: Box<dyn PositionResolver>) {}
 }

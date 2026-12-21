@@ -12,7 +12,7 @@
 //! catch *schema* drift (e.g. the `allfluxes.V` join breaking), not to pin
 //! exact catalog values.
 
-use simbad_resolver::{ObjectType, PositionResolver, Resolver, TapResolver};
+use simbad_resolver::{ObjectType, PositionResolver, Resolver, SesameResolver, TapResolver};
 
 fn resolver() -> TapResolver {
     TapResolver::with_defaults().expect("build TAP client")
@@ -25,6 +25,8 @@ async fn resolve_m31_enriches_v_magnitude() {
     assert_eq!(id.primary_designation, "M 31");
     assert_eq!(id.object_type, ObjectType::Galaxy);
     assert!(id.simbad_oid.is_some(), "resolved online → has a SIMBAD oid");
+    assert!((id.ra_deg - 10.6847).abs() < 0.01, "M 31 RA ~10.6847, got {}", id.ra_deg);
+    assert!((id.dec_deg - 41.269).abs() < 0.01, "M 31 Dec ~41.269, got {}", id.dec_deg);
     let v = id.v_mag.expect("M 31 has a V magnitude in allfluxes");
     assert!((2.0..5.0).contains(&v), "M 31 V ~3.4, got {v}");
     assert!(id.aliases.iter().any(|a| a.alias == "NGC 224"), "alias set enriched");
@@ -56,7 +58,21 @@ async fn cone_search_returns_matches_nearest_first() {
     let matches =
         resolver().resolve_position(10.684_708, 41.268_75, 0.05, 5).await.expect("cone search");
     assert!(!matches.is_empty(), "expected at least one match near M 31");
+    assert!(
+        matches.iter().any(|m| m.identity.primary_designation == "M 31"),
+        "M 31 must be among the matches, got {:?}",
+        matches.iter().map(|m| &m.identity.primary_designation).collect::<Vec<_>>()
+    );
     for w in matches.windows(2) {
         assert!(w[0].separation_deg <= w[1].separation_deg, "nearest-first ordering");
     }
+}
+
+#[tokio::test]
+#[ignore = "hits the real CDS Sesame service; run with --ignored or via the live-simbad workflow"]
+async fn sesame_resolves_m31() {
+    let identity = SesameResolver::new().resolve("M 31").await.expect("Sesame should resolve M 31");
+    assert!((identity.ra_deg - 10.68).abs() < 0.5);
+    assert!((identity.dec_deg - 41.27).abs() < 0.5);
+    assert!(!identity.primary_designation.is_empty(), "primary designation is empty");
 }

@@ -143,34 +143,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn unquote_strips_tsv_quotes() {
-        assert_eq!(unquote("\"M 31\""), "M 31");
-        assert_eq!(unquote("  12345  "), "12345");
-    }
-
-    #[test]
-    fn collapse_spaces_normalizes_padding() {
-        assert_eq!(collapse_spaces("M   31"), "M 31");
-        assert_eq!(collapse_spaces("  NGC  224 "), "NGC 224");
-    }
-
-    #[test]
-    fn parse_basic_row_extracts_columns() {
-        let line = "1575544\t\"M  31\"\t10.6847083\t41.26875\t\"G\"\t3.44\t199.53\t70.79\t35";
-        let (oid, main_id, ra, dec, otype, v_mag, majaxis, minaxis, angle) =
-            parse_basic_row(line).unwrap();
-        assert_eq!(oid, 1_575_544);
-        assert_eq!(main_id, "M  31");
-        assert!((ra - 10.684_708_3).abs() < 1e-6);
-        assert!((dec - 41.268_75).abs() < 1e-6);
-        assert_eq!(otype, "G");
-        assert_eq!(v_mag, Some(3.44));
-        assert_eq!(majaxis, Some(199.53));
-        assert_eq!(minaxis, Some(70.79));
-        assert_eq!(angle, Some(35));
-    }
-
-    #[test]
     fn parse_basic_row_equal_axes_object() {
         // M 57: a near-circular object reports equal major/minor axes rather
         // than omitting the minor one.

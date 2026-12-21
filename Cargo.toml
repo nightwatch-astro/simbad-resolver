@@ -51,6 +51,11 @@ skymath = "0.7.0"
 [dev-dependencies]
 tokio = { version = "1", features = ["rt", "macros", "rt-multi-thread"] }
 wiremock = "0.6"
+# Property tests (`tests/properties.rs`, `tests/cache_properties.rs`).
+proptest = "1"
+# Fuzz harnesses (`tests/fuzz_parse.rs`): bounded replay under `cargo test`,
+# open-ended under `cargo bolero test`.
+bolero = "0.13"
 
 [lints.clippy]
 pedantic = { level = "warn", priority = -1 }

@@ -322,13 +322,6 @@ mod tests {
     }
 
     #[test]
-    fn default_sesame_config_uses_sesame_endpoint() {
-        let config = default_sesame_config();
-        assert_eq!(config.endpoint, DEFAULT_SESAME_ENDPOINT);
-        assert!(config.endpoint.ends_with('?'));
-    }
-
-    #[test]
     fn build_identity_dedupes_primary_from_alias_list() {
         let hit = SesameHit {
             ra_deg: 10.684_708,

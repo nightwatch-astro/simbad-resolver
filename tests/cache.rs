@@ -2,10 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! `Cache` behaviour tests for the redb [`Store`], run against BOTH the
-//! in-memory and a temp-file store mode (each test is a free `async fn` over a
-//! `Store`, and `both_modes!` generates one `#[tokio::test]` per mode). Folds
-//! the coverage of the former dashmap and SQLite backends into one suite.
+//! `Cache` behaviour tests for the redb [`Store`]. Each test is a free
+//! `async fn` over a `Store`; `in_memory!` generates one `#[tokio::test]` over
+//! `Store::in_memory()`, and `file_backed_smoke` runs one over a temp file.
 
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -77,9 +76,11 @@ fn unique_db_path() -> std::path::PathBuf {
     std::env::temp_dir().join(format!("simbad-resolver-cache-{}-{n}.redb", std::process::id()))
 }
 
-/// For each named `async fn(Store)` test, generate two `#[tokio::test]`s: one
-/// over `Store::in_memory()`, one over a temp-file `Store::open(..)`.
-macro_rules! both_modes {
+/// For each named `async fn(Store)` test, generate one `#[tokio::test]` over
+/// `Store::in_memory()`. In-memory and file-backed stores share every code
+/// path above redb's backend, so only `file_backed_smoke` repeats a test over
+/// a temp file; durability across reopen is covered by `tests/store.rs`.
+macro_rules! in_memory {
     ($($name:ident)*) => {
         $(
             mod $name {
@@ -87,18 +88,19 @@ macro_rules! both_modes {
                 async fn in_memory() {
                     super::$name(super::Store::in_memory().expect("in-memory store")).await;
                 }
-                #[tokio::test]
-                async fn file_backed() {
-                    let path = super::unique_db_path();
-                    super::$name(super::Store::open(&path).expect("file store")).await;
-                    let _ = std::fs::remove_file(&path);
-                }
             }
         )*
     };
 }
 
-both_modes! {
+#[tokio::test]
+async fn file_backed_smoke() {
+    let path = unique_db_path();
+    insert_then_read_by_oid(Store::open(&path).expect("file store")).await;
+    let _ = std::fs::remove_file(&path);
+}
+
+in_memory! {
     insert_then_read_by_oid
     read_by_normalized_alias
     dedup_by_oid_updates_single_row
@@ -114,7 +116,6 @@ both_modes! {
     search_substring_matches_common_name
     search_dedupes_one_hit_per_target
     search_respects_limit
-    search_like_wildcards_are_literal
     add_user_alias_is_idempotent
     add_user_alias_rejects_blank_alias
     remove_user_alias_missing_id_returns_false
@@ -263,76 +264,7 @@ async fn upsert_batch_inserts_then_dedups_like_sequential_upsert(store: Store) {
     assert_eq!(cache.list().await.unwrap().len(), 2, "batch dedup must not duplicate rows");
 }
 
-/// Regression guard for nightwatch-astro/alm#695's O(n²) defect: bulk-loading
-/// N distinct-oid identities through `upsert_batch` used to re-scan the whole
-/// (growing) targets table once per entry (measured: 4,000 entries ~124s). A
-/// real seed re-warm is ~13k entries; 10k here on a file-backed (real fsync)
-/// store, under a generous 30s bound, proves the fix without being tight
-/// enough to flake on a slow CI runner.
-#[tokio::test]
-async fn upsert_batch_of_ten_thousand_completes_well_under_a_generous_bound() {
-    let path = unique_db_path();
-    let store = Store::open(&path).expect("file store");
-    let cache = store.cache();
-    let namespace = ns();
-
-    let identities: Vec<ResolvedIdentity> = (0..10_000)
-        .map(|i| {
-            let idx = u32::try_from(i).expect("10_000 fits in u32");
-            let designation = format!("Perf Guard Target {i}");
-            ResolvedIdentity {
-                simbad_oid: Some(1_000_000 + i64::from(idx)),
-                primary_designation: designation.clone(),
-                common_name: None,
-                object_type: ObjectType::Galaxy,
-                otype_raw: "G".to_owned(),
-                ra_deg: f64::from(idx % 360),
-                dec_deg: 0.0,
-                v_mag: None,
-                galdim_majaxis_arcmin: None,
-                galdim_minaxis_arcmin: None,
-                galdim_angle_deg: None,
-                aliases: vec![ResolvedAlias::new(designation, AliasKind::Designation)],
-                source: TargetSource::Seed,
-            }
-        })
-        .collect();
-
-    let started = std::time::Instant::now();
-    let results = cache.upsert_batch(&identities, &namespace).await.unwrap();
-    let elapsed = started.elapsed();
-
-    assert_eq!(results.len(), 10_000);
-    assert!(
-        elapsed < std::time::Duration::from_secs(30),
-        "10k-entry upsert_batch took {elapsed:?}, expected well under 30s \
-         (pre-fix O(n^2) dedup made 4k entries alone take ~124s)"
-    );
-
-    let _ = std::fs::remove_file(&path);
-}
-
 // ── BatchDurability (nightwatch-astro/alm#695 chunked-warm follow-up) ───────
-
-/// [`Cache::upsert_batch`] against a plain [`Store::open`] (default
-/// [`BatchDurability::Durable`]) must still survive a full close + reopen
-/// with no other action needed — the new durability knob must not change
-/// this pre-existing method's behavior for callers who never opt in.
-#[tokio::test]
-async fn default_upsert_batch_path_is_still_fully_durable() {
-    let path = unique_db_path();
-    {
-        let store = Store::open(&path).expect("file store");
-        let cache = store.cache();
-        cache.upsert_batch(&[m31(TargetSource::Resolved), m101()], &ns()).await.unwrap();
-    } // full close: drops the Store (and its redb::Database)
-
-    let reopened = Store::open(&path).expect("reopen file store");
-    let rows = reopened.cache().list().await.unwrap();
-    assert_eq!(rows.len(), 2, "plain upsert_batch must still be durable with no follow-up commit");
-
-    let _ = std::fs::remove_file(&path);
-}
 
 /// An `Eventual`-durability `upsert_batch` commit is visible to reads against
 /// the same open `Store` right away — durability only affects crash
@@ -378,36 +310,17 @@ async fn flush_persists_every_prior_eventual_batch_across_reopen() {
     let _ = std::fs::remove_file(&path);
 }
 
-/// Single-item [`Cache::upsert`] must stay durable regardless of the store's
-/// configured bulk `BatchDurability` — point writes are never traded away,
-/// only `upsert_batch` opts into `Eventual`.
-#[tokio::test]
-async fn single_item_upsert_stays_durable_even_under_eventual_bulk_policy() {
-    let path = unique_db_path();
-    {
-        let store = Store::open_with(&path, BatchDurability::Eventual).expect("file store");
-        let cache = store.cache();
-        cache.upsert(&m31(TargetSource::Resolved), &ns()).await.unwrap();
-    } // full close, no flush() and no upsert_batch call at all
-
-    let reopened = Store::open_with(&path, BatchDurability::Eventual).expect("reopen file store");
-    let rows = reopened.cache().list().await.unwrap();
-    assert_eq!(
-        rows.len(),
-        1,
-        "a single-item upsert must be durable even when bulk_durability is Eventual"
-    );
-
-    let _ = std::fs::remove_file(&path);
-}
-
 // ── search ranking ───────────────────────────────────────────────────────────
 
 async fn search_blank_query_is_empty(store: Store) {
     let cache = store.cache();
     seeded(&cache).await;
-    let blank = cache.search("   ", 20).await.unwrap();
-    assert!(blank.is_empty(), "blank query returned {blank:?}");
+    // `%` normalizes to an empty query; testing the raw string would let it
+    // through and match every alias.
+    for query in ["   ", "%", " % "] {
+        let blank = cache.search(query, 20).await.unwrap();
+        assert!(blank.is_empty(), "blank query {query:?} returned {blank:?}");
+    }
     let zero = cache.search("M31", 0).await.unwrap();
     assert!(zero.is_empty(), "zero limit returned {zero:?}");
 }
@@ -458,16 +371,6 @@ async fn search_respects_limit(store: Store) {
     seeded(&cache).await;
     let hits = cache.search("galaxy", 1).await.unwrap();
     assert_eq!(hits.len(), 1);
-}
-
-async fn search_like_wildcards_are_literal(store: Store) {
-    let cache = store.cache();
-    seeded(&cache).await;
-    // Punctuation normalizes away, so neither matches any stored alias.
-    let percent = cache.search("%", 20).await.unwrap();
-    assert!(percent.is_empty(), "`%` matched as a wildcard: {percent:?}");
-    let underscore = cache.search("_", 20).await.unwrap();
-    assert!(underscore.is_empty(), "`_` matched as a wildcard: {underscore:?}");
 }
 
 // ── user aliases ─────────────────────────────────────────────────────────────

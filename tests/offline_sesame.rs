@@ -166,6 +166,7 @@ async fn resolve_slow_endpoint_maps_to_timeout() {
     assert!(matches!(err, ResolveError::Timeout(_)));
 }
 
+/// `with_enricher` wiring: the TAP-quality identity replaces the coarse Sesame one.
 #[tokio::test]
 async fn resolve_with_enricher_replaces_coarse_identity() {
     let server = MockServer::start().await;
@@ -180,23 +181,20 @@ async fn resolve_with_enricher_replaces_coarse_identity() {
         ra_deg: 10.684_708_33,
         dec_deg: 41.268_75,
         v_mag: Some(3.44),
-        galdim_majaxis_arcmin: Some(199.53),
-        galdim_minaxis_arcmin: Some(70.79),
-        galdim_angle_deg: Some(35),
-        aliases: vec![
-            ResolvedAlias::new("M 31", AliasKind::Designation),
-            ResolvedAlias::new("NGC 224", AliasKind::Designation),
-        ],
+        galdim_majaxis_arcmin: None,
+        galdim_minaxis_arcmin: None,
+        galdim_angle_deg: None,
+        aliases: vec![ResolvedAlias::new("NGC 224", AliasKind::Designation)],
         source: TargetSource::Resolved,
     };
-    let enricher = Arc::new(FakeResolver::new().with_response("M 31", tap_identity.clone()))
-        as Arc<dyn Resolver>;
+    let enricher =
+        Arc::new(FakeResolver::new().with_response("M 31", tap_identity)) as Arc<dyn Resolver>;
     let resolver = SesameResolver::with_config(config_at(&server, Duration::from_secs(5)))
         .with_enricher(enricher);
 
     let identity = resolver.resolve("M 31").await.expect("resolves and enriches");
     assert_eq!(identity.simbad_oid, Some(1_575_544));
-    assert_eq!(identity.object_type, ObjectType::Galaxy);
+    assert_eq!(identity.v_mag, Some(3.44));
     assert!(identity.aliases.iter().any(|a| a.alias == "NGC 224"));
 }
 

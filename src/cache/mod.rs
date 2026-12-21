@@ -133,6 +133,7 @@ impl CachedTarget {
     /// };
     /// let eq = target.position()?;
     /// assert!((eq.ra().degrees() - 10.684_708).abs() < 1e-6);
+    /// assert!((eq.dec().degrees() - 41.268_75).abs() < 1e-6);
     /// # Ok(()) }
     /// ```
     pub fn position(&self) -> skymath::Result<skymath::Equatorial> {
@@ -653,16 +654,20 @@ mod tests {
     use super::*;
     use crate::types::AliasKind;
 
+    /// Literal queue-state spellings. Old queue rows hold these strings, so a
+    /// rename in both `as_wire` and `from_wire` must fail here.
     #[test]
-    fn pending_state_wire_round_trips() {
-        for st in [PendingState::Pending, PendingState::Resolved, PendingState::Unresolved] {
-            assert_eq!(PendingState::from_wire(st.as_wire()), Some(st));
+    fn pending_state_wire_spellings_are_literal() {
+        let rows = [
+            (PendingState::Pending, "pending"),
+            (PendingState::Resolved, "resolved"),
+            (PendingState::Unresolved, "unresolved"),
+        ];
+        for (state, wire) in rows {
+            assert_eq!(state.as_wire(), wire, "{state:?} as_wire");
+            assert_eq!(PendingState::from_wire(wire), Some(state), "{wire} from_wire");
         }
-        assert_eq!(PendingState::Pending.as_wire(), "pending");
-        assert_eq!(PendingState::Resolved.as_wire(), "resolved");
-        assert_eq!(PendingState::Unresolved.as_wire(), "unresolved");
         assert_eq!(PendingState::from_wire("bogus"), None);
-        assert_eq!(PendingState::from_wire(""), None);
     }
 
     #[test]
@@ -686,17 +691,21 @@ mod tests {
         };
 
         let identity = target.to_identity();
-        assert_eq!(identity.simbad_oid, Some(1_575_544));
-        assert_eq!(identity.primary_designation, "M 31");
-        assert_eq!(identity.common_name.as_deref(), Some("Andromeda Galaxy"));
-        assert_eq!(identity.object_type, ObjectType::Galaxy);
-        assert_eq!(identity.otype_raw, "G");
-        assert_eq!(identity.v_mag, Some(3.44));
-        assert_eq!(identity.galdim_majaxis_arcmin, Some(199.53));
-        assert_eq!(identity.galdim_minaxis_arcmin, Some(70.79));
-        assert_eq!(identity.galdim_angle_deg, Some(35));
-        assert!((identity.ra_deg - 10.684_708).abs() < f64::EPSILON);
-        assert_eq!(identity.source, TargetSource::Resolved);
-        assert_eq!(identity.aliases, target.aliases);
+        let expected = ResolvedIdentity {
+            simbad_oid: Some(1_575_544),
+            primary_designation: "M 31".to_owned(),
+            common_name: Some("Andromeda Galaxy".to_owned()),
+            object_type: ObjectType::Galaxy,
+            otype_raw: "G".to_owned(),
+            ra_deg: 10.684_708,
+            dec_deg: 41.268_75,
+            v_mag: Some(3.44),
+            galdim_majaxis_arcmin: Some(199.53),
+            galdim_minaxis_arcmin: Some(70.79),
+            galdim_angle_deg: Some(35),
+            aliases: target.aliases.clone(),
+            source: TargetSource::Resolved,
+        };
+        assert_eq!(identity, expected);
     }
 }

@@ -2,9 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! `Queue` behaviour tests for the redb [`Store`], run against BOTH the
-//! in-memory and a temp-file store mode. Folds the coverage of the former
-//! dashmap and SQLite queue backends into one suite.
+//! `Queue` behaviour tests for the redb [`Store`]. Each test is a free
+//! `async fn` over a `Store`; `in_memory!` generates one `#[tokio::test]` over
+//! `Store::in_memory()`, and `file_backed_smoke` runs one over a temp file.
 
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -18,9 +18,11 @@ fn unique_db_path() -> std::path::PathBuf {
     std::env::temp_dir().join(format!("simbad-resolver-queue-{}-{n}.redb", std::process::id()))
 }
 
-/// For each named `async fn(Store)` test, generate two `#[tokio::test]`s: one
-/// over `Store::in_memory()`, one over a temp-file `Store::open(..)`.
-macro_rules! both_modes {
+/// For each named `async fn(Store)` test, generate one `#[tokio::test]` over
+/// `Store::in_memory()`. In-memory and file-backed stores share every code
+/// path above redb's backend, so only `file_backed_smoke` repeats a test over
+/// a temp file; durability across reopen is covered by `tests/store.rs`.
+macro_rules! in_memory {
     ($($name:ident)*) => {
         $(
             mod $name {
@@ -28,18 +30,19 @@ macro_rules! both_modes {
                 async fn in_memory() {
                     super::$name(super::Store::in_memory().expect("in-memory store")).await;
                 }
-                #[tokio::test]
-                async fn file_backed() {
-                    let path = super::unique_db_path();
-                    super::$name(super::Store::open(&path).expect("file store")).await;
-                    let _ = std::fs::remove_file(&path);
-                }
             }
         )*
     };
 }
 
-both_modes! {
+#[tokio::test]
+async fn file_backed_smoke() {
+    let path = unique_db_path();
+    enqueue_is_idempotent_by_id(Store::open(&path).expect("file store")).await;
+    let _ = std::fs::remove_file(&path);
+}
+
+in_memory! {
     enqueue_is_idempotent_by_id
     claim_pending_returns_oldest_first
     claim_pending_is_a_peek_not_a_lease

@@ -5,10 +5,7 @@
 //! Facade integration tests (offline, via FakeResolver + redb backends).
 //!
 //! Covers quickstart scenarios S1 (resolve + cache-first), S3 (sticky override),
-//! and S4 (batch drain semantics), plus backend substitutability across the
-//! in-memory and file-backed redb store modes.
-
-use std::sync::atomic::{AtomicU32, Ordering};
+//! and S4 (batch drain semantics), over the in-memory redb store.
 
 use simbad_resolver::{
     AliasKind, BatchResolver, CacheBackend, FakeResolver, ObjectType, PendingState, Resolution,
@@ -251,34 +248,6 @@ async fn caldwell_without_a_designation_is_unresolved_unknown() {
     assert_eq!(f.resolver().call_count(), 0, "no network call for an untranslatable Caldwell id");
 }
 
-/// SC-006: the SAME facade code path works against a durable, file-backed
-/// store, unchanged — demonstrating store-mode substitutability.
-#[tokio::test]
-async fn resolve_flow_is_backend_agnostic_file_backed() {
-    let path = unique_db_path();
-    let resolver = FakeResolver::new().with_response("M 31", m31());
-    let f = SimbadResolver::new(
-        resolver,
-        CacheBackend::file(&path),
-        ResolverConfig::new("test.targets"),
-    )
-    .expect("open file-backed facade");
-
-    let Resolution::Resolved(t) = f.resolve("M31").await.unwrap() else {
-        panic!("expected resolved")
-    };
-    assert_eq!(t.primary_designation, "M 31");
-    assert_eq!(t.object_type, ObjectType::Galaxy);
-
-    // Alias dedup + cache-first hold on the file store exactly as in memory.
-    let Resolution::Resolved(t2) = f.resolve("NGC 224").await.unwrap() else { panic!() };
-    assert_eq!(t2.id, t.id);
-    assert_eq!(f.resolver().call_count(), 1, "second resolve served from the file-backed cache");
-
-    drop(f);
-    let _ = std::fs::remove_file(&path);
-}
-
 #[tokio::test]
 async fn fuzzy_search_matches_reordered_tokens_when_enabled() {
     // "galaxy andromeda" is neither an exact, prefix, nor substring alias of M31,
@@ -335,10 +304,39 @@ async fn fuzzy_config_does_not_leak_into_resolve() {
     assert_eq!(hits[0].rank, RANK_FUZZY);
 }
 
-/// A temp-dir database path unique to this process + call, so parallel tests
-/// never share a file.
-fn unique_db_path() -> std::path::PathBuf {
-    static COUNTER: AtomicU32 = AtomicU32::new(0);
-    let n = COUNTER.fetch_add(1, Ordering::Relaxed);
-    std::env::temp_dir().join(format!("simbad-resolver-facade-{}-{n}.redb", std::process::id()))
+/// SC-006: a file-backed facade persists what it resolved. A fresh facade at
+/// the same path, with a resolver that has no answers, serves the alias from
+/// the file. An in-memory fallback in the `File` arm would resolve nothing.
+#[tokio::test]
+async fn file_backed_facade_survives_drop_and_reopen() {
+    let path = std::env::temp_dir()
+        .join(format!("simbad-resolver-facade-{}-reopen.redb", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    let config = || ResolverConfig::new("test.targets");
+
+    let first = SimbadResolver::new(
+        FakeResolver::new().with_response("M 31", m31()),
+        CacheBackend::file(&path),
+        config(),
+    )
+    .expect("open file-backed facade");
+    let Resolution::Resolved(online) = first.resolve("M31").await.unwrap() else {
+        panic!("expected resolved online")
+    };
+    drop(first);
+
+    let second = SimbadResolver::new(
+        FakeResolver::new(),
+        CacheBackend::file(&path),
+        config().with_online(false),
+    )
+    .expect("reopen file-backed facade");
+    let result = second.resolve("NGC 224").await.unwrap();
+    let _ = std::fs::remove_file(&path);
+    let Resolution::Resolved(cached) = result else {
+        panic!("alias must resolve offline from the reopened file, got {result:?}")
+    };
+    assert_eq!(cached.id, online.id);
+    assert_eq!(cached.primary_designation, "M 31");
+    assert_eq!(second.resolver().call_count(), 0, "served from the file, no resolver call");
 }
