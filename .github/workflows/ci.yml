@@ -31,11 +31,12 @@ jobs:
       contents: read
     with:
       bot-login: ${{ vars.RELEASE_APP_BOT_LOGIN }}
-      # A release PR runs lint and the heavy tier. The heavy tier (heavy.yml) runs the full offline
-      # suite and the packaging check on the PR head, so rust and docs would only repeat it. The
-      # files a release PR rewrites are the release notes, the manifest and the version in
-      # Cargo.toml and Cargo.lock.
-      release-pr-lanes: '["lint"]'
+      # A release PR runs lint, the rustdoc and audit lanes, and the heavy tier. The heavy tier
+      # (heavy.yml) runs the full offline suite and the packaging check on the PR head, so the rust
+      # lane would only repeat it; heavy does not run `cargo doc -D warnings` or the dependency and
+      # security scans, so those lanes stay. The files a release PR rewrites are the release notes,
+      # the manifest and the version in Cargo.toml and Cargo.lock.
+      release-pr-lanes: '["lint","docs","supply-chain","security"]'
       release-pr-files: '["CHANGELOG.md","**/CHANGELOG.md",".release-please-manifest.json","Cargo.toml","Cargo.lock"]'
 
   # The crate's `check` task (Taskfile.yml): cargo fmt --check and clippy -D warnings on all
