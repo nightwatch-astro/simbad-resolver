@@ -1,0 +1,70 @@
+# simbad-resolver task runner. Run `task` to list tasks.
+# The shared setup, lint, check, test and ci tasks come from sjors-agentic/ci-workflows
+# (docs/taskfiles.md); this file adds the crate's own tasks and the rust checks they call.
+version: '3.55'
+
+vars:
+  LANGS: rust
+
+includes:
+  ci:
+    taskfile: https://github.com/sjors-agentic/ci-workflows.git//taskfiles/ci.yml?ref=v3.0.0
+    flatten: true
+    # The shared placeholder is replaced below by the full offline suite.
+    excludes: [test-heavy]
+
+tasks:
+  default:
+    desc: Show available tasks
+    cmds:
+      - cmd: task --list
+        silent: true
+
+  build:
+    desc: Build the whole crate
+    cmds:
+      - cargo build --all-features --locked
+
+  check-rust:
+    desc: Format check and clippy (all targets and features, warnings denied).
+    cmds:
+      - cargo fmt --all --check
+      - cargo clippy --all-targets --all-features --locked -- -D warnings
+
+  test-rust:
+    desc: 'Offline tests (live SIMBAD tests are #[ignore]-gated), then the doc tests nextest skips.'
+    cmds:
+      - cargo nextest run --all-features --locked --no-tests=warn
+      - cargo test --doc --all-features --locked
+
+  test-heavy:
+    desc: The full offline suite, fuzz replay included. CI runs it on the merge queue, nightly and release PRs.
+    cmds:
+      - task: test-rust
+
+  test-live:
+    desc: Run the live SIMBAD integration tests (needs network)
+    cmds:
+      - cargo test --all-features --locked -- --ignored
+
+  fmt:
+    desc: Auto-format
+    cmds:
+      - cargo fmt --all
+
+  typecheck:
+    desc: Fast type-check
+    cmds:
+      - cargo check --all-features --locked
+
+  doc:
+    desc: Build the docs, denying broken intra-doc links and other rustdoc warnings
+    env:
+      RUSTDOCFLAGS: -D warnings
+    cmds:
+      - cargo doc --workspace --all-features --no-deps --locked
+
+  clean:
+    desc: Remove build artifacts
+    cmds:
+      - cargo clean

@@ -6,6 +6,9 @@
 # Cargo.lock is committed: CI builds, tests and lints with --locked (shared
 # test.yml and taskfiles/rust.yml pass it), so it must be tracked.
 
+# Task remote-Taskfile cache
+.task/
+
 # Env / local
 .env
 .env.*

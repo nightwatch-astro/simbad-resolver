@@ -29,7 +29,7 @@ the maintainer's input. Newest at the top of each section.
 - **Sesame XML format — live-verified 2026-07-13**: the Sesame resolver
   (`src/sesame/`) parses a **hand-built** `-oxp` (`SNV`) fixture based on the
   documented schema, NOT a byte-for-byte live capture. Endpoint
-  `https://cds.unistra.fr/cgi-bin/nph-sesame/-oxp/SNV?<name>`. `just test-live`
+  `https://cds.unistra.fr/cgi-bin/nph-sesame/-oxp/SNV?<name>`. `task test-live`
   (`cargo test --test live -- --ignored`, covering both Sesame and TAP) passed
   against the live endpoints on 2026-07-13, including `sesame_resolves_m31`.
   The parser is tolerant (falls back to scanning the whole doc), but CDS can
@@ -58,7 +58,7 @@ the maintainer's input. Newest at the top of each section.
   test-driven crate-by-crate build, because the goal is "take to completion,
   fully tested." `spec.md`/`plan.md`/`research.md`/`data-model.md`/`contracts/`
   were authored through SpecKit; `tasks.md` is generated for the record. Post-hoc
-  quality gates (clippy/fmt/test/doc) are enforced via CI + `just lint`.
+  quality gates (clippy/fmt/test/doc) are enforced via CI + `task check`.
 - **8-crate granular split** under `simbad-resolver-*` (see ADR-0001 / plan.md).
   *(Superseded → single crate; ADR-0002.)*
 - **Async `Resolver`/`Cache`/`Queue` traits** (dyn-compatible via `async-trait`).
