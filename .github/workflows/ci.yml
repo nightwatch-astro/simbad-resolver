@@ -23,13 +23,14 @@ on:
 permissions: {}
 
 # A new push cancels the PR's older run. Other runs get their own group and are never cancelled.
-# A skipped run (see `on`) has a group of its own, so it cannot cancel the run for the head and
-# fail that run's ci-gate with `plan: cancelled`.
+# A skipped run (see `on`) has a group of its own. A retitle, a base edit or a label that starts a
+# real run (the ci:heavy label) is a separate, never-cancelled `-meta` group, so it cannot cancel a
+# code run and fail that run's ci-gate with `plan: cancelled`, and a push cancels only code runs.
 # A release PR is the release bot's PR on a release-please-- branch, the shared planner's test
 # (ciwf scripts/ciwf/plan.py release_pr): the branch name alone does not count.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}${{ (github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'release-please--') && vars.RELEASE_APP_BOT_LOGIN != '' && github.event.pull_request.user.login == vars.RELEASE_APP_BOT_LOGIN) && ((github.event.action == 'edited' && !github.event.changes.title && !github.event.changes.base) || (github.event.action == 'labeled' && github.event.label.name != 'ci:heavy'))) && '-skipped' || '' }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}${{ (github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'release-please--') && vars.RELEASE_APP_BOT_LOGIN != '' && github.event.pull_request.user.login == vars.RELEASE_APP_BOT_LOGIN) && ((github.event.action == 'edited' && !github.event.changes.title && !github.event.changes.base) || (github.event.action == 'labeled' && github.event.label.name != 'ci:heavy'))) && '-skipped' || ((github.event.action == 'edited' || github.event.action == 'labeled') && '-meta' || '') }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action != 'edited' && github.event.action != 'labeled' }}
 
 jobs:
   # Decides which lanes run. The lanes are in .github/ci-lanes.yml.
@@ -146,7 +147,9 @@ jobs:
     permissions: {}
 
   # The heavy tier (docs/test-tiers.md). It runs on dispatch, the ci:heavy label and a release
-  # PR, and nightly in nightly.yml. Any other run skips it, and ci-gate accepts the skip.
+  # PR, and nightly in nightly.yml. Any other run skips it, and ci-gate accepts the skip. Whether
+  # the Bolero fuzz replay runs is decided inside heavy.yml (a pull request that is not a release
+  # PR skips it).
   # rc-gate reads this job's gate ("heavy / heavy-gate") on a release PR.
   heavy:
     needs: plan
@@ -154,12 +157,6 @@ jobs:
     uses: ./.github/workflows/heavy.yml
     permissions:
       contents: read
-    with:
-      # Fuzz stays off pull requests: the ci:heavy label on an ordinary PR runs the suite without
-      # the Bolero replay binary. A release PR (the release bot's, on a release-please-- branch;
-      # a human's PR on that branch name does not count) and every non-PR run (nightly, dispatch,
-      # RC) run it unfiltered.
-      skip-fuzz: ${{ github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'release-please--') && vars.RELEASE_APP_BOT_LOGIN != '' && github.event.pull_request.user.login == vars.RELEASE_APP_BOT_LOGIN) }}
 
   ci-gate:
     if: ${{ always() && !(github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'release-please--') && vars.RELEASE_APP_BOT_LOGIN != '' && github.event.pull_request.user.login == vars.RELEASE_APP_BOT_LOGIN) && ((github.event.action == 'edited' && !github.event.changes.title && !github.event.changes.base) || (github.event.action == 'labeled' && github.event.label.name != 'ci:heavy'))) }}
