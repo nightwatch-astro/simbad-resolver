@@ -7,6 +7,8 @@
 # all; this tier runs it again on the exact commit the release gate certifies, so a release never
 # rests on the filtered PR command. A release PR runs this tier and not the ci.yml rust lane, so the
 # suite does not run twice on its head; its docs and audit lanes still run (heavy does neither).
+# The minimum-Rust job checks the crate on the `rust-version` in Cargo.toml with the committed
+# lockfile, so the release never certifies on stable alone.
 # Every job runs on a GitHub-hosted runner (public repository). Routing is best-effort.
 name: heavy
 
@@ -86,10 +88,50 @@ jobs:
       - name: Package
         run: cargo package --locked
 
+  # The declared minimum Rust (Cargo.toml `rust-version`), read at the exact head: a locked
+  # check of every feature, so a dependency that needs a newer compiler fails the release.
+  msrv:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      CARGO_TERM_COLOR: always
+      # No incremental artifacts (sccache cannot cache them).
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # On a PR, check the head commit: rc-gate compares the head's tree, not the merge commit's.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+
+      - name: Read the declared Rust version
+        id: msrv
+        run: |
+          version="$(sed -n 's/^rust-version *= *"\([^"]*\)".*/\1/p' Cargo.toml | head -n 1)"
+          if [ -z "$version" ]; then
+            echo "::error file=Cargo.toml::no rust-version declared"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Install the declared Rust toolchain
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: ${{ steps.msrv.outputs.version }}
+
+      - uses: sjors-agentic/ci-workflows/actions/setup-ci@0308ae804508bd405d77868001da64adb1812953 # v3.0.0
+        with:
+          install: none
+
+      - name: Check on the declared Rust version
+        run: cargo check --locked --all-features
+
   # A plain job, not a call to ci-gate.yml: rc-gate looks for the job named "heavy / heavy-gate".
   heavy-gate:
     if: ${{ always() }}
-    needs: [full-tests, release-verify]
+    needs: [full-tests, release-verify, msrv]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
