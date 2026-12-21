@@ -26,10 +26,11 @@ lanes:
   # lane (`**` first), so a new file of any kind, a renamed file or a new tool never skips the
   # suite. The exclusions are known non-inputs, each named exactly or by a narrow glob: the vendored
   # agent tooling, the planning directories (neither ships, `include` in Cargo.toml), the prose files
-  # that nothing compiles (named one by one, so a new Markdown file runs the suite), the ADR notes,
+  # that nothing compiles (named one by one, so a new Markdown file runs the suite), the two
+  # existing ADR notes (named one by one: a new ADR ships in the package, so it selects the lane),
   # and the release, bot and hook configuration. docs/ ships and README.md and docs/guide.md are
-  # compiled into the rustdoc (src/lib.rs `include_str!`), so they and any other docs/ file select
-  # the lane.
+  # compiled into the rustdoc (src/lib.rs `include_str!`), so they and any other docs/ file but
+  # those two ADRs select the lane.
   rust:
     paths:
       - "**"
@@ -40,7 +41,8 @@ lanes:
       - "!.pi/**"
       - "!specs/**"
       - "!signatures/cla.json"
-      - "!docs/adr/*.md"
+      - "!docs/adr/0001-stack-and-architecture.md"
+      - "!docs/adr/0002-single-crate.md"
       - "!AGENTS.md"
       - "!CHANGELOG.md"
       - "!CLA.md"
@@ -70,7 +72,8 @@ lanes:
       - "!.pi/**"
       - "!specs/**"
       - "!signatures/cla.json"
-      - "!docs/adr/*.md"
+      - "!docs/adr/0001-stack-and-architecture.md"
+      - "!docs/adr/0002-single-crate.md"
       - "!AGENTS.md"
       - "!CHANGELOG.md"
       - "!CLA.md"
