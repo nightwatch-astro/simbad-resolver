@@ -1,24 +1,19 @@
-# Managed CI: do not edit job logic here. Change parameters, or the shared workflows in sjors-agentic/ci-workflows.
+# Managed CI: do not edit job logic here. Change parameters, or the shared workflows in srobroek/ci-workflows.
 #
 # The heavy tier (T3). It runs on dispatch, the ci:heavy label, the nightly schedule and the
 # release PR. No suite in this repository is heavy by itself, so the tier is a release check:
 # a packaging check, and a failure blocks the release. ci.yml already runs the full suite with
 # all features and the doc tests on every PR, so this tier does not repeat them.
-# Routing is best-effort: the pool when a heavy runner is idle, else the fallback.
 name: heavy
 
 on:
   workflow_call:
-    inputs:
-      runs-on:
-        type: string
-        default: '"ubuntu-latest"'
 
 permissions: {}
 
 jobs:
   release-verify:
-    runs-on: ${{ fromJSON(inputs.runs-on) }}
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read
@@ -39,7 +34,7 @@ jobs:
         with:
           toolchain: stable
 
-      - uses: sjors-agentic/ci-workflows/actions/setup-ci@51c40a2dbe3460dab1a023b5551ab0dbb2f9285b # v1.9.1
+      - uses: sjors-agentic/ci-workflows/actions/setup-ci@0308ae804508bd405d77868001da64adb1812953 # v3.0.0
         with:
           install: none
 
