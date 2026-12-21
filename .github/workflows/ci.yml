@@ -139,6 +139,11 @@ jobs:
     uses: ./.github/workflows/heavy.yml
     permissions:
       contents: read
+    with:
+      # Fuzz stays off pull requests: the ci:heavy label on an ordinary PR runs the suite without
+      # the Bolero replay binary. A release PR (its head branch is release-please--*) and every
+      # non-PR run (nightly, dispatch, RC) run it unfiltered.
+      skip-fuzz: ${{ github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release-please--') }}
 
   ci-gate:
     if: ${{ always() }}

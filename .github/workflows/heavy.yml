@@ -3,14 +3,20 @@
 # The heavy tier (T3). It runs on dispatch, the ci:heavy label, the nightly schedule and the
 # release PR. It is the release certification: the full offline suite and a packaging check, and
 # a failure blocks the release. Pull requests run the suite without the Bolero fuzz replay
-# binary (ci.yml) and the merge queue runs it all; this tier runs it again on the exact commit
-# the release gate certifies, so a release never rests on the filtered PR command. A release PR
-# runs this tier and not the ci.yml rust and docs lanes, so the suite does not run twice on its head.
+# binary (ci.yml, also here when ci:heavy is added to an ordinary PR) and the merge queue runs it
+# all; this tier runs it again on the exact commit the release gate certifies, so a release never
+# rests on the filtered PR command. A release PR runs this tier and not the ci.yml rust lane, so the
+# suite does not run twice on its head; its docs and audit lanes still run (heavy does neither).
 # Every job runs on a GitHub-hosted runner (public repository). Routing is best-effort.
 name: heavy
 
 on:
   workflow_call:
+    inputs:
+      skip-fuzz:
+        description: Skip the Bolero fuzz replay binary (fuzz_parse). Set on an ordinary pull request; a release PR and every other event run it.
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -49,6 +55,7 @@ jobs:
           features: all-features
           doctests: "true"
           heavy-tier: "true"
+          args: ${{ inputs.skip-fuzz && '-E "not binary(fuzz_parse)"' || '' }}
 
   release-verify:
     runs-on: ubuntu-latest
