@@ -1,0 +1,8 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 9fa9fd7e45b8756390c15652be1db831c4d38b9b2633850e7470e393857702a9 # shrinks to input = ResolvedIdentity { simbad_oid: None, primary_designation: "Aa", common_name: None, object_type: Galaxy, otype_raw: "G", ra_deg: 0.0, dec_deg: 0.0, v_mag: None, galdim_majaxis_arcmin: None, galdim_minaxis_arcmin: Some(467.84981069853427), galdim_angle_deg: None, aliases: [], source: Seed }
+cc d6704e9dd3fb2594d7d58d9f13f180cb971dbb7e1b8b234a8e1205d7625feadb # shrinks to input = ResolvedIdentity { simbad_oid: None, primary_designation: "AA", common_name: None, object_type: Galaxy, otype_raw: "G", ra_deg: 98.41028513013653, dec_deg: 0.0, v_mag: None, galdim_majaxis_arcmin: None, galdim_minaxis_arcmin: None, galdim_angle_deg: Some(0), aliases: [ResolvedAlias { alias: "ArQR GDNB", normalized: "arqr gdnb", kind: User }, ResolvedAlias { alias: "T21aM03 ", normalized: "t21am03", kind: Designation }, ResolvedAlias { alias: "FihI8FGs 3 ", normalized: "fihi8fgs 3", kind: Designation }, ResolvedAlias { alias: "Xmw h4d ", normalized: "xmw h4d", kind: CommonName }], source: Resolved }
