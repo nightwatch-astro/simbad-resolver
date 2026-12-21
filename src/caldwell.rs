@@ -144,6 +144,7 @@ const CALDWELL: &[(u16, Option<&str>)] = &[
 
 // Compile-time guard: the table is C1..=C109 in order, which
 // `caldwell_to_designation` relies on to index directly.
+#[cfg(test)]
 const _: () = {
     assert!(CALDWELL.len() == 109);
     let mut i = 0;

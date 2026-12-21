@@ -25,6 +25,8 @@ async fn resolve_m31_enriches_v_magnitude() {
     assert_eq!(id.primary_designation, "M 31");
     assert_eq!(id.object_type, ObjectType::Galaxy);
     assert!(id.simbad_oid.is_some(), "resolved online → has a SIMBAD oid");
+    assert!((id.ra_deg - 10.6847).abs() < 0.01, "M 31 RA ~10.6847, got {}", id.ra_deg);
+    assert!((id.dec_deg - 41.269).abs() < 0.01, "M 31 Dec ~41.269, got {}", id.dec_deg);
     let v = id.v_mag.expect("M 31 has a V magnitude in allfluxes");
     assert!((2.0..5.0).contains(&v), "M 31 V ~3.4, got {v}");
     assert!(id.aliases.iter().any(|a| a.alias == "NGC 224"), "alias set enriched");
