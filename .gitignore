@@ -3,10 +3,11 @@
 **/*.rs.bk
 *.pdb
 
-# Cargo — commit Cargo.lock for the final binary/reproducible builds; for a
-# library workspace it is conventional to ignore it. Kept ignored here since
-# this is a library workspace.
-Cargo.lock
+# Cargo.lock is committed: CI builds, tests and lints with --locked (shared
+# test.yml and taskfiles/rust.yml pass it), so it must be tracked.
+
+# Task remote-Taskfile cache
+.task/
 
 # Env / local
 .env

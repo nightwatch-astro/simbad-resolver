@@ -1,7 +1,8 @@
-# Managed CI: do not edit job logic here. Change parameters, or the shared workflows in sjors-agentic/ci-workflows.
+# Managed CI: do not edit job logic here. Change parameters, or the shared workflows in srobroek/ci-workflows.
 #
-# Pool routing is best-effort: when the pool is busy or unreachable, a routed job runs on
-# ubuntu-latest instead. ci-gate is the one check a ruleset should require.
+# Every job runs on a GitHub-hosted runner: this repository is public, so it passes no runs-on.
+# Routing is best-effort and lives in the shared workflows, not here. ci-gate is the one check a
+# ruleset should require.
 name: CI
 
 on:
@@ -10,6 +11,10 @@ on:
   pull_request:
     # edited: a retitled PR runs pr-title again. ready_for_review: ci-gate fails on a draft.
     # labeled: the ci:heavy label starts a run that includes the heavy tier.
+    # A body edit or a label other than ci:heavy starts a run that skips every job (the `if` on plan
+    # and ci-gate), so it neither reruns CI nor cancels the run for the head, and that run's
+    # ci-gate verdict stays the head's verdict. A title or base edit, new code, a reopen and a draft
+    # turned ready all still run in full, and so does a release PR (the bot-authored PR below).
     types: [opened, edited, synchronize, reopened, ready_for_review, labeled]
   # The merge queue runs CI on each entry; ci-gate is the required check there too.
   merge_group:
@@ -18,50 +23,76 @@ on:
 permissions: {}
 
 # A new push cancels the PR's older run. Other runs get their own group and are never cancelled.
+# A skipped run (see `on`) has a group of its own. A retitle, a base edit or a label that starts a
+# real run (the ci:heavy label) is a separate, never-cancelled `-meta` group, so it cannot cancel a
+# code run and fail that run's ci-gate with `plan: cancelled`, and a push cancels only code runs.
+# A release PR is the release bot's PR on a release-please-- branch, the shared planner's test
+# (ciwf scripts/ciwf/plan.py release_pr): the branch name alone does not count.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}${{ (github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'release-please--') && vars.RELEASE_APP_BOT_LOGIN != '' && github.event.pull_request.user.login == vars.RELEASE_APP_BOT_LOGIN) && ((github.event.action == 'edited' && !github.event.changes.title && !github.event.changes.base) || (github.event.action == 'labeled' && github.event.label.name != 'ci:heavy'))) && '-skipped' || ((github.event.action == 'edited' || github.event.action == 'labeled') && '-meta' || '') }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action != 'edited' && github.event.action != 'labeled' }}
 
 jobs:
-  # Decides which lanes run and where. The lanes are in .github/ci-lanes.yml.
+  # Decides which lanes run. The lanes are in .github/ci-lanes.yml.
+  # Skipped, with everything after it, on an edit or label that changes nothing CI checks. A
+  # release PR always runs in full: rc-gate reads its newest CI run for the heavy gate.
   plan:
-    uses: sjors-agentic/ci-workflows/.github/workflows/plan.yml@51c40a2dbe3460dab1a023b5551ab0dbb2f9285b # v1.9.1
+    if: ${{ !(github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'release-please--') && vars.RELEASE_APP_BOT_LOGIN != '' && github.event.pull_request.user.login == vars.RELEASE_APP_BOT_LOGIN) && ((github.event.action == 'edited' && !github.event.changes.title && !github.event.changes.base) || (github.event.action == 'labeled' && github.event.label.name != 'ci:heavy'))) }}
+    uses: sjors-agentic/ci-workflows/.github/workflows/plan.yml@0308ae804508bd405d77868001da64adb1812953 # v3.0.0
     permissions:
       contents: read
     with:
       bot-login: ${{ vars.RELEASE_APP_BOT_LOGIN }}
-      # The old workflow tested every release PR, so keep the local jobs on them.
-      release-pr-lanes: '["lint","rust"]'
-      blacksmith-enabled: ${{ vars.BLACKSMITH_ENABLED }}
-    secrets:
-      RUNNER_SELECT_APP_KEY: ${{ secrets.RUNNER_SELECT_APP_KEY }}
+      # A release PR runs lint, the rustdoc and audit lanes, and the heavy tier. The heavy tier
+      # (heavy.yml) runs the full offline suite and the packaging check on the PR head, so the rust
+      # lane would only repeat it; heavy does not run `cargo doc -D warnings` or the dependency and
+      # security scans, so those lanes stay. The files a release PR rewrites are the release notes,
+      # the manifest and the version in Cargo.toml and Cargo.lock.
+      release-pr-lanes: '["lint","docs","supply-chain","security"]'
+      release-pr-files: '["CHANGELOG.md","**/CHANGELOG.md",".release-please-manifest.json","Cargo.toml","Cargo.lock"]'
 
-  # The repository's justfile `lint` recipe: cargo fmt --all --check and clippy -D warnings.
-  # The crate has no Cargo.lock, so the built-in checks (clippy --locked) cannot run.
+  # The crate's `check` task (Taskfile.yml): cargo fmt --check and clippy -D warnings on all
+  # targets and features, with --locked. lint.yml also runs the prek hooks on the change.
   lint:
     needs: plan
     if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes).lint }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/lint.yml@51c40a2dbe3460dab1a023b5551ab0dbb2f9285b # v1.9.1
+    uses: sjors-agentic/ci-workflows/.github/workflows/lint.yml@0308ae804508bd405d77868001da64adb1812953 # v3.0.0
     permissions:
       contents: read
     with:
       languages: '["rust"]'
-      recipe: lint
-      runs-on: ${{ needs.plan.outputs.runs-on-light }}
+      task: check
 
-  # Stays local: the crate has no Cargo.lock, so the shared test.yml (nextest --locked) cannot run
-  # it, and no block checks rustdoc. The tests are offline: live SIMBAD tests are #[ignore]-gated.
+  # Offline tests: live SIMBAD tests are #[ignore]-gated. One nextest shard with all features, the
+  # doc tests and JUnit. A pull request skips the Bolero fuzz replay binary (fuzz stays off PRs);
+  # the merge queue, pushes, nightly and the release PR's heavy tier run the unfiltered suite.
   rust:
-    name: test · docs
+    name: test
     needs: plan
     if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes).rust }}
-    runs-on: ${{ fromJSON(needs.plan.outputs.runs-on-heavy || '"ubuntu-latest"') }}
-    timeout-minutes: 30
+    uses: sjors-agentic/ci-workflows/.github/workflows/test.yml@0308ae804508bd405d77868001da64adb1812953 # v3.0.0
+    permissions:
+      contents: read
+    with:
+      runner: nextest
+      shards: 1
+      features: all-features
+      doctests: true
+      setup: '{"install": "none"}'
+      args: ${{ github.event_name == 'pull_request' && '-E "not binary(fuzz_parse)"' || '' }}
+
+  # Stays local: no shared block checks rustdoc. It runs beside the tests, not after them.
+  docs:
+    name: docs
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes).docs }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
     env:
       CARGO_TERM_COLOR: always
-      RUSTFLAGS: "-D warnings"
+      RUSTDOCFLAGS: "-D warnings"
       # No incremental artifacts (sccache cannot cache them).
       CARGO_INCREMENTAL: "0"
     steps:
@@ -74,31 +105,30 @@ jobs:
         with:
           toolchain: stable
 
-      # Caches follow sjors-agentic/ci-workflows docs/caching.md: rust-cache on hosted runners, the
-      # host's sccache on the pool. Only trusted runs save.
-      - uses: sjors-agentic/ci-workflows/actions/setup-ci@51c40a2dbe3460dab1a023b5551ab0dbb2f9285b # v1.9.1
+      # Caches follow sjors-agentic/ci-workflows docs/caching.md: rust-cache on hosted runners.
+      # Only trusted runs save.
+      - uses: sjors-agentic/ci-workflows/actions/setup-ci@0308ae804508bd405d77868001da64adb1812953 # v3.0.0
         with:
           install: none
 
-      - name: Test (offline; live SIMBAD tests are #[ignore]-gated)
-        run: cargo test --workspace --all-features
-
       - name: Docs
-        env:
-          RUSTDOCFLAGS: "-D warnings"
-        run: cargo doc --workspace --all-features --no-deps
+        run: cargo doc --workspace --all-features --no-deps --locked
 
+  # Selected on a release PR too (release-pr-lanes). v3.0.0 supply-chain.yml takes no `ref` input
+  # and checks out the PR merge commit, so its file scanners audit that tree, not the release head
+  # that heavy / heavy-gate certifies; dependency-review compares the event's base and head SHAs.
+  # Scanning the exact head is a central change (CENTRAL: supply-chain.yml needs a ref input).
   supply-chain:
     needs: plan
     if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes)['supply-chain'] }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/supply-chain.yml@51c40a2dbe3460dab1a023b5551ab0dbb2f9285b # v1.9.1
+    uses: sjors-agentic/ci-workflows/.github/workflows/supply-chain.yml@0308ae804508bd405d77868001da64adb1812953 # v3.0.0
     permissions:
       contents: read
 
   security:
     needs: plan
     if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes).security }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/security.yml@51c40a2dbe3460dab1a023b5551ab0dbb2f9285b # v1.9.1
+    uses: sjors-agentic/ci-workflows/.github/workflows/security.yml@0308ae804508bd405d77868001da64adb1812953 # v3.0.0
     permissions:
       contents: read
       actions: read
@@ -106,32 +136,32 @@ jobs:
   secrets-scan:
     needs: plan
     if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes)['secrets-scan'] }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/secrets-scan.yml@51c40a2dbe3460dab1a023b5551ab0dbb2f9285b # v1.9.1
+    uses: sjors-agentic/ci-workflows/.github/workflows/secrets-scan.yml@0308ae804508bd405d77868001da64adb1812953 # v3.0.0
     permissions:
       contents: read
 
   pr-title:
     needs: plan
     if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes)['pr-title'] }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/pr-title.yml@51c40a2dbe3460dab1a023b5551ab0dbb2f9285b # v1.9.1
+    uses: sjors-agentic/ci-workflows/.github/workflows/pr-title.yml@0308ae804508bd405d77868001da64adb1812953 # v3.0.0
     permissions: {}
 
   # The heavy tier (docs/test-tiers.md). It runs on dispatch, the ci:heavy label and a release
-  # PR, and nightly in nightly.yml. Any other run skips it, and ci-gate accepts the skip.
-  # rc-gate reads this job's gate ("heavy / heavy-gate") on a release PR. Routing is best-effort.
+  # PR, and nightly in nightly.yml. Any other run skips it, and ci-gate accepts the skip. Whether
+  # the Bolero fuzz replay runs is decided inside heavy.yml (a pull request that is not a release
+  # PR skips it).
+  # rc-gate reads this job's gate ("heavy / heavy-gate") on a release PR.
   heavy:
     needs: plan
     if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes).heavy }}
     uses: ./.github/workflows/heavy.yml
     permissions:
       contents: read
-    with:
-      runs-on: ${{ needs.plan.outputs.runs-on-heavy }}
 
   ci-gate:
-    if: ${{ always() }}
-    needs: [plan, lint, rust, supply-chain, security, secrets-scan, pr-title, heavy]
-    uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate.yml@51c40a2dbe3460dab1a023b5551ab0dbb2f9285b # v1.9.1
+    if: ${{ always() && !(github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'release-please--') && vars.RELEASE_APP_BOT_LOGIN != '' && github.event.pull_request.user.login == vars.RELEASE_APP_BOT_LOGIN) && ((github.event.action == 'edited' && !github.event.changes.title && !github.event.changes.base) || (github.event.action == 'labeled' && github.event.label.name != 'ci:heavy'))) }}
+    needs: [plan, lint, rust, docs, supply-chain, security, secrets-scan, pr-title, heavy]
+    uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate.yml@0308ae804508bd405d77868001da64adb1812953 # v3.0.0
     permissions: {}
     with:
       needs: ${{ toJSON(needs) }}

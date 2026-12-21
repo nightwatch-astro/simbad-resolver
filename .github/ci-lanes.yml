@@ -1,21 +1,110 @@
+# Lane selection for .github/workflows/ci.yml (plan.yml, docs/plan.md).
+#
+# `paths` apply on pull requests only. Every other event (merge queue, push, nightly, dispatch)
+# runs every lane of its tiers, because `force` selects all lanes there. The merge queue
+# therefore runs the full offline suite; a pull request narrows to the files below.
+#
+# This is one crate, so a source edit selects the crate and nothing subdivides it. Any path the
+# Rust lanes do not exclude by name selects them, so an unknown path runs the full suite.
 lanes:
-  lint: {tier: pr, events: [pull_request]}
-  # Heavy: test and rustdoc.
+  # Lint runs the prek hooks (typos, markdownlint, workflow linters) as well as fmt and clippy, so
+  # it also follows every Markdown file and the hook configuration. It skips only what no hook
+  # reads: the vendored agent tooling and signatures/cla.json, which .pre-commit-config.yaml
+  # excludes (LICENSE and the other signatures/ files stay in, because the whitespace and
+  # end-of-file hooks read them). It runs on the merge queue too, so clippy -D warnings covers every
+  # test target there (the queue's nextest run does not set RUSTFLAGS).
+  lint:
+    paths:
+      - "**"
+      - "!.specify/**"
+      - "!.agents/**"
+      - "!.claude/**"
+      - "!.codex/**"
+      - "!.pi/**"
+      - "!signatures/cla.json"
+  # Offline tests (nextest, all features, doc tests). A path no exclusion below names selects this
+  # lane (`**` first), so a new file of any kind, a renamed file or a new tool never skips the
+  # suite. The exclusions are known non-inputs, each named exactly or by a narrow glob: the vendored
+  # agent tooling, the planning directories (neither ships, `include` in Cargo.toml), the prose files
+  # that nothing compiles (named one by one, so a new Markdown file runs the suite), the two
+  # existing ADR notes (named one by one: a new ADR ships in the package, so it selects the lane),
+  # and the release, bot and hook configuration. docs/ ships and README.md and docs/guide.md are
+  # compiled into the rustdoc (src/lib.rs `include_str!`), so they and any other docs/ file but
+  # those two ADRs select the lane.
   rust:
-    class: heavy
-    jobs: 1
-  # The heavy tier: release verification on a pool runner. No paths: a heavy lane takes none.
+    paths:
+      - "**"
+      - "!.specify/**"
+      - "!.agents/**"
+      - "!.claude/**"
+      - "!.codex/**"
+      - "!.pi/**"
+      - "!specs/**"
+      - "!signatures/cla.json"
+      - "!docs/adr/0001-stack-and-architecture.md"
+      - "!docs/adr/0002-single-crate.md"
+      - "!AGENTS.md"
+      - "!CHANGELOG.md"
+      - "!CLA.md"
+      - "!CONTRIBUTING.md"
+      - "!DECISIONS.md"
+      - "!RELEASING.md"
+      - "!LICENSE"
+      - "!.release-please-manifest.json"
+      - "!release-please-config.json"
+      - "!renovate.json"
+      - "!apm.yml"
+      - "!apm.lock.yaml"
+      - "!opencode.json"
+      - "!.mcp.json"
+      - "!.lsp.json"
+      - "!.pre-commit-config.yaml"
+      - "!.markdownlint-cli2.jsonc"
+      - "!.typos.toml"
+  # rustdoc with warnings denied: the same inputs as the tests.
+  docs:
+    paths:
+      - "**"
+      - "!.specify/**"
+      - "!.agents/**"
+      - "!.claude/**"
+      - "!.codex/**"
+      - "!.pi/**"
+      - "!specs/**"
+      - "!signatures/cla.json"
+      - "!docs/adr/0001-stack-and-architecture.md"
+      - "!docs/adr/0002-single-crate.md"
+      - "!AGENTS.md"
+      - "!CHANGELOG.md"
+      - "!CLA.md"
+      - "!CONTRIBUTING.md"
+      - "!DECISIONS.md"
+      - "!RELEASING.md"
+      - "!LICENSE"
+      - "!.release-please-manifest.json"
+      - "!release-please-config.json"
+      - "!renovate.json"
+      - "!apm.yml"
+      - "!apm.lock.yaml"
+      - "!opencode.json"
+      - "!.mcp.json"
+      - "!.lsp.json"
+      - "!.pre-commit-config.yaml"
+      - "!.markdownlint-cli2.jsonc"
+      - "!.typos.toml"
+  # The heavy tier: the full offline suite and the packaging check, on a release PR head, nightly,
+  # dispatch and the ci:heavy label. No paths: a heavy lane takes none.
   heavy:
     tier: heavy
-    class: heavy
-    jobs: 1
-  # Hosted only: these audits gain nothing from the pool.
-  supply-chain:
-    class: hosted
-  security:
-    class: hosted
-  secrets-scan:
-    class: hosted
+  supply-chain: {}
+  security: {}
+  secrets-scan: {}
   pr-title:
-    class: hosted
     events: [pull_request]
+# Setting `force` replaces the default, so every event is listed. A forced lane ignores `paths`
+# (never its tier or `events`): the merge queue and the other events run the whole suite.
+force:
+  push: all
+  schedule: all
+  workflow_dispatch: all
+  merge_group: all
