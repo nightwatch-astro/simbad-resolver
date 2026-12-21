@@ -13,6 +13,7 @@ Build `simbad-resolver`, an embeddable Rust library that resolves an astronomica
 **Language/Version**: Rust 2021, MSRV pinned at a recent stable (`rust-version = 1.82`), revisited as needed.
 
 **Primary Dependencies** (dependencies are unconstrained — best crate per job; library public errors are typed via `thiserror`, `anyhow` only in the seed-builder bin / examples / tests):
+
 - Core (pure): `serde`/`serde_json`, `thiserror`, `uuid` (v4+v5), `unicode-normalization`, `async-trait`.
 - HTTP: `reqwest` (rustls) — free to use its query builder / json helpers rather than hand-rolling percent-encoding; `url` for endpoint validation.
 - Wire parsing: `csv` (SIMBAD TSV `basic` rows).

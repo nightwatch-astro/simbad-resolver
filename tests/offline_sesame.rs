@@ -125,7 +125,7 @@ async fn resolve_skips_first_block_with_bad_coordinates() {
 }
 
 #[tokio::test]
-async fn resolve_unparseable_response_is_not_found() {
+async fn resolve_unparsable_response_is_not_found() {
     let server = MockServer::start().await;
     mount_body(&server, NOTHING_FOUND_XML).await;
 

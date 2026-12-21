@@ -190,7 +190,7 @@ A developer embeds the library into an existing application and needs stable ids
 - **SC-001**: Typeahead search over a populated cache returns ranked results in under 100 ms with no network access.
 - **SC-002**: Any object known to the upstream service resolves when online, with no fixed-catalog ceiling, and is resolved at most once per physical object.
 - **SC-003**: 100% of aliases of the same physical object group under one canonical identity (zero alias-based splits) across a representative alias set.
-- **SC-004**: With the network disabled, cache search and resolution of known objects continue to succeed, and every unknown query is clearly reported as unresolved — zero silent mis-assignments and zero fabricated coordinates.
+- **SC-004**: With the network disabled, cache search and resolution of known objects continue to succeed, and every unknown query is clearly reported as unresolved — zero silent misassignments and zero fabricated coordinates.
 - **SC-005**: A consumer depending only on the identity/normalization core compiles it with zero asynchronous, network, or database dependencies.
 - **SC-006**: Substituting one cache backend for another (in-memory ↔ durable ↔ custom) requires no change to resolve/orchestration code, verified by running one behavior suite unchanged against each backend.
 - **SC-007**: A caller-supplied identity namespace produces ids identical to a reference derivation for the same designation, demonstrating drop-in id continuity for an existing consumer.
