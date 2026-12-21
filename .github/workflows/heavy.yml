@@ -14,11 +14,6 @@ name: heavy
 
 on:
   workflow_call:
-    inputs:
-      skip-fuzz:
-        description: Skip the Bolero fuzz replay binary (fuzz_parse). Set on an ordinary pull request; a release PR and every other event run it.
-        type: boolean
-        default: false
 
 permissions: {}
 
@@ -51,13 +46,40 @@ jobs:
           install: none
           cargo-tools: cargo-nextest
 
+      # Fuzz stays off pull requests: the ci:heavy label on an ordinary PR runs the suite without
+      # the Bolero replay binary. Every non-PR run (nightly, dispatch, RC) and a release PR run it
+      # unfiltered. A release PR is decided as the shared planner does (ciwf scripts/ciwf/plan.py
+      # release_pr, globs.py): a case-sensitive `release-please--*` branch where `*` does not cross
+      # `/`, and an author equal to the release bot's login. A bot-authored release-please--a/b
+      # branch and a human's release-please--x branch are ordinary PRs.
+      - name: Choose the test filter
+        id: filter
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          HEAD_REF: ${{ github.head_ref }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          BOT_LOGIN: ${{ vars.RELEASE_APP_BOT_LOGIN }}
+        run: |
+          release_pr=false
+          case "$HEAD_REF" in
+            release-please--*/*) ;;
+            release-please--*)
+              if [ -n "$BOT_LOGIN" ] && [ "$AUTHOR" = "$BOT_LOGIN" ]; then release_pr=true; fi
+              ;;
+          esac
+          if [ "$EVENT_NAME" = pull_request ] && [ "$release_pr" = false ]; then
+            echo 'args=-E "not binary(fuzz_parse)"' >> "$GITHUB_OUTPUT"
+          else
+            echo 'args=' >> "$GITHUB_OUTPUT"
+          fi
+
       - uses: sjors-agentic/ci-workflows/actions/test@0308ae804508bd405d77868001da64adb1812953 # v3.0.0
         with:
           runner: nextest
           features: all-features
           doctests: "true"
           heavy-tier: "true"
-          args: ${{ inputs.skip-fuzz && '-E "not binary(fuzz_parse)"' || '' }}
+          args: ${{ steps.filter.outputs.args }}
 
   release-verify:
     runs-on: ubuntu-latest
