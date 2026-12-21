@@ -18,10 +18,12 @@ on:
 
 permissions: {}
 
-# A new push cancels the PR's older run. Other runs get their own group and are never cancelled.
+# A new push cancels the PR's older run. A retitle (edited) or a label run is a separate group that
+# is never cancelled, so it cannot cancel a code run and fail that run's ci-gate with `plan:
+# cancelled`. Other runs get their own group and are never cancelled.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}${{ (github.event.action == 'edited' || github.event.action == 'labeled') && '-meta' || '' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action != 'edited' && github.event.action != 'labeled' }}
 
 jobs:
   # Decides which lanes run. The lanes are in .github/ci-lanes.yml.
