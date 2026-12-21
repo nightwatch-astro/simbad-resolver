@@ -4,16 +4,16 @@
 # runs every lane of its tiers, because `force` selects all lanes there. The merge queue
 # therefore runs the full offline suite; a pull request narrows to the files below.
 #
-# This is one crate, so a source edit selects the crate and nothing subdivides it. The crate
-# compiles README.md and docs/guide.md into its rustdoc (src/lib.rs `include_str!`), so those two
-# files select the Rust lanes; other planning prose (specs/, docs/adr/, ...) does not.
+# This is one crate, so a source edit selects the crate and nothing subdivides it. Any path the
+# Rust lanes do not exclude by name selects them, so an unknown path runs the full suite.
 lanes:
   # Lint runs the prek hooks (typos, markdownlint, workflow linters) as well as fmt and clippy, so
-  # it also follows every Markdown file and the hook configuration. It skips only files that no
-  # hook reads: the vendored agent tooling, signatures/ and the licence.
+  # it also follows every Markdown file and the hook configuration. It skips only what no hook
+  # reads: the vendored agent tooling and signatures/cla.json, which .pre-commit-config.yaml
+  # excludes (LICENSE and the other signatures/ files stay in, because the whitespace and
+  # end-of-file hooks read them). It runs on the merge queue too, so clippy -D warnings covers every
+  # test target there (the queue's nextest run does not set RUSTFLAGS).
   lint:
-    tier: pr
-    events: [pull_request]
     paths:
       - "**"
       - "!.specify/**"
@@ -21,45 +21,65 @@ lanes:
       - "!.claude/**"
       - "!.codex/**"
       - "!.pi/**"
-      - "!signatures/**"
-      - "!LICENSE"
-  # Offline tests (nextest, all features, doc tests).
+      - "!signatures/cla.json"
+  # Offline tests (nextest, all features, doc tests). A path no list below names selects this lane
+  # (`**` first), so a new data file or tool never skips the suite. The exclusions are the known
+  # non-inputs: the vendored agent tooling, planning and licence prose, release and bot config and
+  # the hook configuration. The crate compiles README.md and docs/guide.md into its rustdoc
+  # (src/lib.rs `include_str!`), so those two are inputs again after the prose exclusions.
   rust:
     paths:
-      - "src/**"
-      - "tests/**"
-      - "examples/**"
-      - "benches/**"
-      - "README.md"
+      - "**"
+      - "!.specify/**"
+      - "!.agents/**"
+      - "!.claude/**"
+      - "!.codex/**"
+      - "!.pi/**"
+      - "!specs/**"
+      - "!signatures/**"
+      - "!docs/**"
       - "docs/guide.md"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "build.rs"
-      - "rust-toolchain.toml"
-      - ".cargo/**"
-      - ".config/**"
-      - "clippy.toml"
-      - "rustfmt.toml"
-      - "Taskfile.yml"
-      - ".taskrc.yml"
-      - ".github/**"
+      - "!*.md"
+      - "README.md"
+      - "!LICENSE"
+      - "!.release-please-manifest.json"
+      - "!release-please-config.json"
+      - "!renovate.json"
+      - "!apm.yml"
+      - "!apm.lock.yaml"
+      - "!opencode.json"
+      - "!.mcp.json"
+      - "!.lsp.json"
+      - "!.pre-commit-config.yaml"
+      - "!.markdownlint-cli2.jsonc"
+      - "!.typos.toml"
   # rustdoc with warnings denied: the same inputs as the tests.
   docs:
     paths:
-      - "src/**"
-      - "tests/**"
-      - "examples/**"
-      - "benches/**"
-      - "README.md"
+      - "**"
+      - "!.specify/**"
+      - "!.agents/**"
+      - "!.claude/**"
+      - "!.codex/**"
+      - "!.pi/**"
+      - "!specs/**"
+      - "!signatures/**"
+      - "!docs/**"
       - "docs/guide.md"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "build.rs"
-      - "rust-toolchain.toml"
-      - ".cargo/**"
-      - "clippy.toml"
-      - "rustfmt.toml"
-      - ".github/**"
+      - "!*.md"
+      - "README.md"
+      - "!LICENSE"
+      - "!.release-please-manifest.json"
+      - "!release-please-config.json"
+      - "!renovate.json"
+      - "!apm.yml"
+      - "!apm.lock.yaml"
+      - "!opencode.json"
+      - "!.mcp.json"
+      - "!.lsp.json"
+      - "!.pre-commit-config.yaml"
+      - "!.markdownlint-cli2.jsonc"
+      - "!.typos.toml"
   # The heavy tier: the full offline suite and the packaging check, on a release PR head, nightly,
   # dispatch and the ci:heavy label. No paths: a heavy lane takes none.
   heavy:
