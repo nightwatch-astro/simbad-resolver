@@ -1,9 +1,12 @@
 # Managed CI: do not edit job logic here. Change parameters, or the shared workflows in srobroek/ci-workflows.
 #
 # The heavy tier (T3). It runs on dispatch, the ci:heavy label, the nightly schedule and the
-# release PR. No suite in this repository is heavy by itself, so the tier is a release check:
-# a packaging check, and a failure blocks the release. ci.yml already runs the full suite with
-# all features and the doc tests on every PR, so this tier does not repeat them.
+# release PR. It is the release certification: the full offline suite and a packaging check, and
+# a failure blocks the release. Pull requests run the suite without the Bolero fuzz replay
+# binary (ci.yml) and the merge queue runs it all; this tier runs it again on the exact commit
+# the release gate certifies, so a release never rests on the filtered PR command. A release PR
+# runs this tier and not the ci.yml rust and docs lanes, so the suite does not run twice on its head.
+# Every job runs on a GitHub-hosted runner (public repository). Routing is best-effort.
 name: heavy
 
 on:
@@ -12,6 +15,41 @@ on:
 permissions: {}
 
 jobs:
+  # Unfiltered: every test binary, all features, the doc tests and JUnit. Live SIMBAD tests stay
+  # #[ignore]-gated (live-simbad.yml).
+  full-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      CARGO_TERM_COLOR: always
+      # No incremental artifacts (sccache cannot cache them).
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # On a PR, test the head commit: rc-gate compares the head's tree, not the merge commit's.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
+
+      - uses: sjors-agentic/ci-workflows/actions/setup-ci@0308ae804508bd405d77868001da64adb1812953 # v3.0.0
+        with:
+          install: none
+          cargo-tools: cargo-nextest
+
+      - uses: sjors-agentic/ci-workflows/actions/test@0308ae804508bd405d77868001da64adb1812953 # v3.0.0
+        with:
+          runner: nextest
+          features: all-features
+          doctests: "true"
+          heavy-tier: "true"
+
   release-verify:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -39,12 +77,12 @@ jobs:
           install: none
 
       - name: Package
-        run: cargo package
+        run: cargo package --locked
 
   # A plain job, not a call to ci-gate.yml: rc-gate looks for the job named "heavy / heavy-gate".
   heavy-gate:
     if: ${{ always() }}
-    needs: [release-verify]
+    needs: [full-tests, release-verify]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
