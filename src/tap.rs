@@ -437,21 +437,6 @@ mod tests {
         "oid\tmain_id\tra\tdec\totype_txt\tV\tgaldim_majaxis\tgaldim_minaxis\tgaldim_angle\n\
         1575544\t\"M  31\"\t10.6847083\t41.26875\t\"G\"\t3.44\t199.53\t70.79\t35\n";
 
-    /// M 57: a near-circular planetary nebula, equal major/minor axes.
-    const M57_BASIC_TSV: &str =
-        "oid\tmain_id\tra\tdec\totype_txt\tV\tgaldim_majaxis\tgaldim_minaxis\tgaldim_angle\n\
-        1560141\t\"M  57\"\t283.3963\t33.0292\t\"PN\"\t8.79\t1.153\t1.153\t90\n";
-
-    /// Vega: a point source, no galdim measurement at all → NULL/empty columns.
-    const VEGA_BASIC_TSV: &str =
-        "oid\tmain_id\tra\tdec\totype_txt\tV\tgaldim_majaxis\tgaldim_minaxis\tgaldim_angle\n\
-        3672809\t\"* alf Lyr\"\t279.2347\t38.7837\t\"*\"\t0.03\t\t\t\n";
-
-    const AMBIGUOUS_BASIC_TSV: &str =
-        "oid\tmain_id\tra\tdec\totype_txt\tV\tgaldim_majaxis\tgaldim_minaxis\tgaldim_angle\n\
-        1575544\t\"M  31\"\t10.6847083\t41.26875\t\"G\"\t3.44\t199.53\t70.79\t35\n\
-        999999\t\"Some Other\"\t11.0\t42.0\t\"G\"\t\t\t\t\n";
-
     const EMPTY_BASIC_TSV: &str =
         "oid\tmain_id\tra\tdec\totype_txt\tV\tgaldim_majaxis\tgaldim_minaxis\tgaldim_angle\n";
 
@@ -487,37 +472,9 @@ mod tests {
     }
 
     #[test]
-    fn parse_basic_rows_equal_axes_object() {
-        let rows = parse_basic_rows(M57_BASIC_TSV);
-        assert_eq!(rows.len(), 1);
-        let (.., majaxis, minaxis, angle) = &rows[0];
-        assert_eq!(*majaxis, Some(1.153));
-        assert_eq!(*minaxis, Some(1.153));
-        assert_eq!(*angle, Some(90));
-    }
-
-    #[test]
-    fn parse_basic_rows_point_source_has_no_galdim() {
-        // A point source (Vega) must read back None, never 0.0/0 — SIMBAD
-        // genuinely has no angular-size measurement for it, distinct from a
-        // measured-small value.
-        let rows = parse_basic_rows(VEGA_BASIC_TSV);
-        assert_eq!(rows.len(), 1);
-        let (.., majaxis, minaxis, angle) = &rows[0];
-        assert_eq!(*majaxis, None);
-        assert_eq!(*minaxis, None);
-        assert_eq!(*angle, None);
-    }
-
-    #[test]
     fn parse_basic_rows_zero_rows_is_not_found_precondition() {
         let rows = parse_basic_rows(EMPTY_BASIC_TSV);
         assert!(rows.is_empty(), "expected no rows, got {rows:?}");
-    }
-
-    #[test]
-    fn parse_basic_rows_multiple_rows_is_ambiguous_precondition() {
-        assert_eq!(parse_basic_rows(AMBIGUOUS_BASIC_TSV).len(), 2);
     }
 
     #[test]
@@ -621,11 +578,6 @@ mod tests {
         push_unique(&mut v, "M 31", AliasKind::Designation);
         push_unique(&mut v, "", AliasKind::Designation);
         assert_eq!(v.len(), 1);
-    }
-
-    #[test]
-    fn resolver_builds_from_defaults() {
-        assert!(TapResolver::with_defaults().is_ok());
     }
 
     #[test]

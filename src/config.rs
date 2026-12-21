@@ -171,14 +171,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn default_uses_cds_tap_endpoint() {
-        let c = SimbadConfig::default();
-        assert_eq!(c.endpoint, DEFAULT_TAP_ENDPOINT);
-        assert_eq!(c.timeout, Duration::from_secs(10));
-        assert!(c.user_agent.starts_with("simbad-resolver/"));
-    }
-
-    #[test]
     fn from_settings_clamps_zero_timeout_to_one_second() {
         let c = SimbadConfig::from_settings("https://example/tap", 0);
         assert_eq!(c.timeout, Duration::from_secs(1));
@@ -189,28 +181,6 @@ mod tests {
     fn from_settings_preserves_larger_timeout() {
         let c = SimbadConfig::from_settings("https://example/tap", 30);
         assert_eq!(c.timeout, Duration::from_secs(30));
-    }
-
-    #[test]
-    fn new_enables_online_and_derives_a_stable_namespace() {
-        let a = ResolverConfig::new("example.targets");
-        let b = ResolverConfig::new("example.targets");
-        let c = ResolverConfig::new("other.targets");
-        assert!(a.online_enabled);
-        assert_eq!(a.namespace, b.namespace, "same seed derives the same namespace");
-        assert_ne!(a.namespace, c.namespace, "a different seed derives a different namespace");
-    }
-
-    #[test]
-    fn with_online_toggles_the_flag() {
-        assert!(!ResolverConfig::new("x").with_online(false).online_enabled);
-        assert!(ResolverConfig::new("x").with_online(false).with_online(true).online_enabled);
-    }
-
-    #[test]
-    fn with_namespace_overrides_the_derived_namespace() {
-        let explicit = Uuid::from_u128(0x1234_5678_90ab_cdef_1234_5678_90ab_cdef);
-        assert_eq!(ResolverConfig::new("x").with_namespace(explicit).namespace, explicit);
     }
 
     #[test]

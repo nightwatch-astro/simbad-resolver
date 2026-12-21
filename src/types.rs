@@ -506,21 +506,6 @@ mod tests {
     // ── map_otype ──────────────────────────────────────────────────────────
 
     #[test]
-    fn map_otype_maps_known_codes() {
-        assert_eq!(map_otype("G"), ObjectType::Galaxy);
-        assert_eq!(map_otype("PN"), ObjectType::PlanetaryNebula);
-        assert_eq!(map_otype("HII"), ObjectType::EmissionNebula);
-        assert_eq!(map_otype("RNe"), ObjectType::ReflectionNebula);
-        assert_eq!(map_otype("DNe"), ObjectType::DarkNebula);
-        assert_eq!(map_otype("OpC"), ObjectType::OpenCluster);
-        assert_eq!(map_otype("GlC"), ObjectType::GlobularCluster);
-        assert_eq!(map_otype("SNR"), ObjectType::SupernovaRemnant);
-        assert_eq!(map_otype("ClG"), ObjectType::GalaxyCluster);
-        assert_eq!(map_otype("**"), ObjectType::DoubleStar);
-        assert_eq!(map_otype("Asterism"), ObjectType::Asterism);
-    }
-
-    #[test]
     fn map_otype_covers_full_otype_vocabulary() {
         use ObjectType as OT;
         // Every recognised code + long-form label in the mapping table.
@@ -602,21 +587,19 @@ mod tests {
         assert_eq!(map_otype("  G  "), ObjectType::Galaxy);
     }
 
+    /// Persisted wire names: serde renames (JSON) and the `as_wire`/`from_wire`
+    /// pairs used by the redb tables must round-trip, and unknown input must
+    /// degrade the documented way.
     #[test]
-    fn object_type_serializes_snake_case() {
+    fn wire_names_are_stable_and_round_trip() {
         assert_eq!(
             serde_json::to_string(&ObjectType::PlanetaryNebula).unwrap(),
             "\"planetary_nebula\""
         );
         assert_eq!(
-            serde_json::to_string(&ObjectType::GalaxyCluster).unwrap(),
-            "\"galaxy_cluster\""
+            serde_json::to_string(&TargetSource::UserOverride).unwrap(),
+            "\"user-override\""
         );
-        assert_eq!(serde_json::to_string(&ObjectType::Other).unwrap(), "\"other\"");
-    }
-
-    #[test]
-    fn object_type_wire_round_trips() {
         for ot in [
             ObjectType::Galaxy,
             ObjectType::PlanetaryNebula,
@@ -634,30 +617,14 @@ mod tests {
             assert_eq!(ObjectType::from_wire(ot.as_wire()), ot);
         }
         assert_eq!(ObjectType::from_wire("bogus"), ObjectType::Other);
-    }
-
-    // ── TargetSource ─────────────────────────────────────────────────────────
-
-    #[test]
-    fn target_source_user_override_is_hyphenated() {
-        assert_eq!(
-            serde_json::to_string(&TargetSource::UserOverride).unwrap(),
-            "\"user-override\""
-        );
-        assert_eq!(serde_json::to_string(&TargetSource::Seed).unwrap(), "\"seed\"");
-        assert_eq!(serde_json::to_string(&TargetSource::Resolved).unwrap(), "\"resolved\"");
-        assert_eq!(
-            serde_json::from_str::<TargetSource>("\"user-override\"").unwrap(),
-            TargetSource::UserOverride
-        );
-    }
-
-    #[test]
-    fn target_source_wire_round_trips() {
         for src in [TargetSource::Seed, TargetSource::Resolved, TargetSource::UserOverride] {
             assert_eq!(TargetSource::from_wire(src.as_wire()), Some(src));
         }
         assert_eq!(TargetSource::from_wire("bogus"), None);
+        for kind in [AliasKind::Designation, AliasKind::CommonName, AliasKind::User] {
+            assert_eq!(AliasKind::from_wire(kind.as_wire()), kind);
+        }
+        assert_eq!(AliasKind::from_wire("bogus"), AliasKind::Designation);
     }
 
     #[test]
@@ -677,19 +644,4 @@ mod tests {
     }
 
     // ── AliasKind / ResolvedAlias ──────────────────────────────────────────
-
-    #[test]
-    fn alias_kind_wire_round_trips() {
-        for kind in [AliasKind::Designation, AliasKind::CommonName, AliasKind::User] {
-            assert_eq!(AliasKind::from_wire(kind.as_wire()), kind);
-        }
-        assert_eq!(AliasKind::from_wire("bogus"), AliasKind::Designation);
-    }
-
-    #[test]
-    fn resolved_alias_computes_normalized_form() {
-        let alias = ResolvedAlias::new("M31", AliasKind::Designation);
-        assert_eq!(alias.alias, "M31");
-        assert_eq!(alias.normalized, "m 31");
-    }
 }

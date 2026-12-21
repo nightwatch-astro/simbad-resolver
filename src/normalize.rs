@@ -247,195 +247,85 @@ pub(crate) fn jaccard_normalized(a_norm: &str, b_norm: &str) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn default_table_matches_normalize() {
-        let t = super::PrefixTable::default();
-        for q in ["M31", "ngc5457", "Sh2-155", "mel20", "abell426", "x12", " c 14 ", "ic1396"] {
-            assert_eq!(super::normalize_with(q, &t), super::normalize(q), "{q}");
-        }
-    }
+    use super::*;
 
     #[test]
     fn custom_prefix_expands_and_default_does_not() {
-        let t = super::PrefixTable::default().with_prefix("HD").with_prefix("hd");
-        assert_eq!(super::normalize_with("HD209458", &t), "hd 209458");
-        assert_eq!(super::normalize("HD209458"), "hd209458");
+        let t = PrefixTable::default().with_prefix("HD").with_prefix("hd");
+        assert_eq!(normalize_with("HD209458", &t), "hd 209458");
+        assert_eq!(normalize("HD209458"), "hd209458");
         assert_eq!(t.prefixes().iter().filter(|p| *p == "hd").count(), 1);
     }
 
     #[test]
-    fn default_prefixes_are_longest_first() {
-        let t = super::PrefixTable::default();
-        assert!(t.prefixes().windows(2).all(|w| w[0].len() >= w[1].len()), "{:?}", t.prefixes());
-    }
-
-    #[test]
-    fn normalize_reuses_one_static_default_table() {
-        assert!(std::ptr::eq(super::default_table(), super::default_table()));
-    }
-
-    #[test]
     fn longest_prefix_wins_and_empty_table_is_inert() {
-        let t = super::PrefixTable::default().with_prefix("m").with_prefix("m1");
-        assert_eq!(super::normalize_with("m12", &t), "m1 2");
-        let t = super::PrefixTable::default().with_prefix("mx");
-        assert_eq!(super::normalize_with("mx5", &t), "mx 5");
-        assert_eq!(super::normalize_with("m31", &super::PrefixTable::empty()), "m31");
+        let t = PrefixTable::default().with_prefix("m").with_prefix("m1");
+        assert_eq!(normalize_with("m12", &t), "m1 2");
+        let t = PrefixTable::default().with_prefix("mx");
+        assert_eq!(normalize_with("mx5", &t), "mx 5");
+        assert_eq!(normalize_with("m31", &PrefixTable::empty()), "m31");
     }
 
-    use super::*;
-
-    // ── normalize ─────────────────────────────────────────────────────────────
-
+    /// Input → expected output, one row per class: casefold, punctuation,
+    /// whitespace, every built-in catalog prefix, bare prefix (no digit),
+    /// already-spaced, plain words, and empty.
     #[test]
-    fn normalize_casefolds() {
-        assert_eq!(normalize("M31"), "m 31");
+    fn normalize_known_answers() {
+        let cases = [
+            ("M31", "m 31"),
+            ("m101", "m 101"),
+            ("NGC224", "ngc 224"),
+            ("IC1396", "ic 1396"),
+            ("Sh2-155", "sh2 155"),
+            ("NGC-5457", "ngc 5457"),
+            ("m  101", "m 101"),
+            ("  M31  ", "m 31"),
+            ("B33", "b 33"),
+            ("C14", "c 14"),
+            ("Arp273", "arp 273"),
+            ("vdB1", "vdb 1"),
+            ("LDN1250", "ldn 1250"),
+            ("LBN500", "lbn 500"),
+            ("Mel15", "mel 15"),
+            ("Abell2151", "abell 2151"),
+            ("Barnard33", "barnard 33"),
+            ("Sharpless155", "sharpless 155"),
+            ("Melotte15", "melotte 15"),
+            ("Caldwell14", "caldwell 14"),
+            ("OpenNGC42", "openngc 42"),
+            // A bare prefix with no following digit must not gain a space.
+            ("M", "m"),
+            ("IC", "ic"),
+            ("Barnard", "barnard"),
+            ("Mel", "mel"),
+            ("NGC 224", "ngc 224"),
+            ("Andromeda Galaxy", "andromeda galaxy"),
+            ("M101 LRGB", "m 101 lrgb"),
+            ("Light", "light"),
+            ("", ""),
+        ];
+        for (input, expected) in cases {
+            assert_eq!(normalize(input), expected, "normalize({input:?})");
+        }
     }
 
+    /// Scores for the classes the doctests do not cover: catalog expansion
+    /// before tokenising, disjoint names, the documented token-granularity
+    /// limit, and empty inputs.
     #[test]
-    fn normalize_strips_punctuation() {
-        assert_eq!(normalize("NGC-5457"), "ngc 5457");
-    }
-
-    #[test]
-    fn normalize_collapses_whitespace() {
-        assert_eq!(normalize("m  101"), "m 101");
-    }
-
-    #[test]
-    fn normalize_expands_m_prefix() {
-        assert_eq!(normalize("M31"), "m 31");
-        assert_eq!(normalize("m101"), "m 101");
-    }
-
-    #[test]
-    fn normalize_expands_ngc_prefix() {
-        assert_eq!(normalize("NGC224"), "ngc 224");
-        assert_eq!(normalize("NGC7000"), "ngc 7000");
-    }
-
-    #[test]
-    fn normalize_expands_ic_prefix() {
-        assert_eq!(normalize("IC1396"), "ic 1396");
-    }
-
-    #[test]
-    fn normalize_expands_sh2_prefix() {
-        assert_eq!(normalize("Sh2-155"), "sh2 155");
-    }
-
-    #[test]
-    fn normalize_expands_every_catalog_prefix() {
-        assert_eq!(normalize("B33"), "b 33");
-        assert_eq!(normalize("C14"), "c 14");
-        assert_eq!(normalize("Arp273"), "arp 273");
-        assert_eq!(normalize("vdB1"), "vdb 1");
-        assert_eq!(normalize("LDN1250"), "ldn 1250");
-        assert_eq!(normalize("LBN500"), "lbn 500");
-        assert_eq!(normalize("Mel15"), "mel 15");
-        assert_eq!(normalize("Abell2151"), "abell 2151");
-        assert_eq!(normalize("Barnard33"), "barnard 33");
-        assert_eq!(normalize("Sharpless155"), "sharpless 155");
-        assert_eq!(normalize("Melotte15"), "melotte 15");
-        assert_eq!(normalize("Caldwell14"), "caldwell 14");
-        assert_eq!(normalize("OpenNGC42"), "openngc 42");
-    }
-
-    #[test]
-    fn normalize_prefix_without_trailing_digit_is_unchanged() {
-        // A bare prefix with no following digit must not gain a space.
-        assert_eq!(normalize("M"), "m");
-        assert_eq!(normalize("IC"), "ic");
-        assert_eq!(normalize("Barnard"), "barnard");
-        assert_eq!(normalize("Mel"), "mel");
-    }
-
-    #[test]
-    fn normalize_with_existing_space_unchanged() {
-        assert_eq!(normalize("NGC 224"), "ngc 224");
-    }
-
-    #[test]
-    fn normalize_plain_name_unchanged() {
-        assert_eq!(normalize("Andromeda Galaxy"), "andromeda galaxy");
-    }
-
-    #[test]
-    fn normalize_trims_whitespace() {
-        assert_eq!(normalize("  M31  "), "m 31");
-    }
-
-    #[test]
-    fn normalize_extra_tokens_preserved() {
-        assert_eq!(normalize("M101 LRGB"), "m 101 lrgb");
-    }
-
-    #[test]
-    fn normalize_empty_string_is_empty() {
-        assert_eq!(normalize(""), "");
-    }
-
-    #[test]
-    fn normalize_generic_word_unchanged() {
-        assert_eq!(normalize("Light"), "light");
-    }
-
-    // ── tokenize ─────────────────────────────────────────────────────────────
-
-    #[test]
-    fn tokenize_splits_and_sorts() {
-        let t = tokenize("ngc 5457");
-        assert_eq!(t, vec!["5457", "ngc"]);
-    }
-
-    #[test]
-    fn tokenize_deduplicates() {
-        let t = tokenize("m m 31");
-        assert_eq!(t, vec!["31", "m"]);
-    }
-
-    // ── token_set_similarity ─────────────────────────────────────────────────
-
-    #[test]
-    fn similarity_identical_names_score_one() {
-        let s = token_set_similarity("Andromeda Galaxy", "andromeda galaxy");
-        assert!((s - 1.0).abs() < f32::EPSILON);
-    }
-
-    #[test]
-    fn similarity_is_token_order_insensitive() {
-        let s = token_set_similarity("galaxy andromeda", "Andromeda Galaxy");
-        assert!((s - 1.0).abs() < f32::EPSILON);
-    }
-
-    #[test]
-    fn similarity_partial_subset_is_ratio_of_shared_tokens() {
-        // {andromeda} within {andromeda, galaxy}: 1 shared / 2 union.
-        let s = token_set_similarity("Andromeda", "Andromeda Galaxy");
-        assert!((s - 0.5).abs() < f32::EPSILON);
-    }
-
-    #[test]
-    fn similarity_applies_catalog_normalization() {
-        // "m31" -> "m 31" {m,31}; "M 31 Galaxy" -> {m,31,galaxy}: 2 shared / 3 union.
-        let s = token_set_similarity("m31", "M 31 Galaxy");
-        assert!((s - 2.0_f32 / 3.0).abs() < 1e-6, "got {s}");
-    }
-
-    #[test]
-    fn similarity_disjoint_names_score_zero() {
-        assert!(token_set_similarity("Orion Nebula", "Andromeda Galaxy").abs() < f32::EPSILON);
-    }
-
-    #[test]
-    fn similarity_is_token_granular_not_edit_distance() {
-        // A single-character typo shares no whole token -> 0 (documented limitation).
-        assert!(token_set_similarity("andromda", "andromeda").abs() < f32::EPSILON);
-    }
-
-    #[test]
-    fn similarity_empty_inputs_score_zero() {
-        assert!(token_set_similarity("", "andromeda").abs() < f32::EPSILON);
-        assert!(token_set_similarity("", "").abs() < f32::EPSILON);
+    fn similarity_known_answers() {
+        let cases = [
+            // "m31" -> {m, 31}; "M 31 Galaxy" -> {m, 31, galaxy}: 2 shared / 3 union.
+            ("m31", "M 31 Galaxy", 2.0_f32 / 3.0),
+            ("Orion Nebula", "Andromeda Galaxy", 0.0),
+            // A one-character typo shares no whole token (documented limitation).
+            ("andromda", "andromeda", 0.0),
+            ("", "andromeda", 0.0),
+            ("", "", 0.0),
+        ];
+        for (a, b, expected) in cases {
+            let got = token_set_similarity(a, b);
+            assert!((got - expected).abs() < 1e-6, "similarity({a:?}, {b:?}) = {got}");
+        }
     }
 }

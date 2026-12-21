@@ -67,35 +67,18 @@ pub fn target_id_from_designation(ns: &Uuid, designation: &str) -> Uuid {
 mod tests {
     use super::*;
 
+    /// Known-answer vector: persisted target ids are derived from these two
+    /// calls, so any change to the seed or designation mapping breaks every
+    /// caller's stored ids. The expected values come from an independent
+    /// RFC 4122 UUIDv5 implementation (Python `uuid.uuid5`).
     #[test]
-    fn namespace_is_deterministic() {
-        assert_eq!(namespace("astro-plan.targets"), namespace("astro-plan.targets"));
-    }
-
-    #[test]
-    fn different_seeds_produce_different_namespaces() {
-        assert_ne!(namespace("app-a.targets"), namespace("app-b.targets"));
-    }
-
-    #[test]
-    fn namespace_is_uuid_v5_sha1() {
-        assert_eq!(namespace("astro-plan.targets").get_version(), Some(uuid::Version::Sha1));
-    }
-
-    #[test]
-    fn target_id_is_deterministic() {
+    fn seed_pipeline_matches_known_answer_vector() {
         let ns = namespace("astro-plan.targets");
-        let id1 = target_id_from_designation(&ns, "M 31");
-        let id2 = target_id_from_designation(&ns, "M 31");
-        assert_eq!(id1, id2);
-    }
-
-    #[test]
-    fn different_designations_produce_different_ids() {
-        let ns = namespace("astro-plan.targets");
-        let m31 = target_id_from_designation(&ns, "M 31");
-        let m101 = target_id_from_designation(&ns, "M 101");
-        assert_ne!(m31, m101);
+        assert_eq!(ns.to_string(), "b83f6123-043f-569d-bf50-ab3a74c86897");
+        assert_eq!(
+            target_id_from_designation(&ns, "M 31").to_string(),
+            "28dad912-5e8f-52b3-ad71-a708fb4a19df"
+        );
     }
 
     #[test]
@@ -103,20 +86,5 @@ mod tests {
         let a = namespace("app-a.targets");
         let b = namespace("app-b.targets");
         assert_ne!(target_id_from_designation(&a, "M 31"), target_id_from_designation(&b, "M 31"));
-    }
-
-    /// Stable/deterministic across the exact `namespace` + `target_id_from_designation`
-    /// pairing astro-plan's callers migrate to (data-model.md §Identity derivation).
-    #[test]
-    fn astro_plan_seed_pipeline_is_stable() {
-        let ns = namespace("astro-plan.targets");
-        let expected_ns = Uuid::new_v5(&Uuid::NAMESPACE_DNS, b"astro-plan.targets");
-        assert_eq!(ns, expected_ns);
-
-        let id = target_id_from_designation(&ns, "M 31");
-        let expected_id = Uuid::new_v5(&expected_ns, b"M 31");
-        assert_eq!(id, expected_id);
-        // Recompute a second time to prove determinism, not just algebraic identity.
-        assert_eq!(id, target_id_from_designation(&namespace("astro-plan.targets"), "M 31"));
     }
 }

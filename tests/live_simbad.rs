@@ -12,7 +12,7 @@
 //! catch *schema* drift (e.g. the `allfluxes.V` join breaking), not to pin
 //! exact catalog values.
 
-use simbad_resolver::{ObjectType, PositionResolver, Resolver, TapResolver};
+use simbad_resolver::{ObjectType, PositionResolver, Resolver, SesameResolver, TapResolver};
 
 fn resolver() -> TapResolver {
     TapResolver::with_defaults().expect("build TAP client")
@@ -59,4 +59,13 @@ async fn cone_search_returns_matches_nearest_first() {
     for w in matches.windows(2) {
         assert!(w[0].separation_deg <= w[1].separation_deg, "nearest-first ordering");
     }
+}
+
+#[tokio::test]
+#[ignore = "hits the real CDS Sesame service; run with --ignored or via the live-simbad workflow"]
+async fn sesame_resolves_m31() {
+    let identity = SesameResolver::new().resolve("M 31").await.expect("Sesame should resolve M 31");
+    assert!((identity.ra_deg - 10.68).abs() < 0.5);
+    assert!((identity.dec_deg - 41.27).abs() < 0.5);
+    assert!(!identity.primary_designation.is_empty(), "primary designation is empty");
 }
