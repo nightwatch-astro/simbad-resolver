@@ -81,7 +81,6 @@ lanes:
       - "!DECISIONS.md"
       - "!RELEASING.md"
       - "!LICENSE"
-      - "!.release-please-manifest.json"
       - "!release-please-config.json"
       - "!renovate.json"
       - "!apm.yml"
