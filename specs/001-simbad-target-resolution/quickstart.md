@@ -5,7 +5,7 @@ Runnable scenarios that prove the feature works. Detailed types live in
 
 ## Prerequisites
 
-- Rust 2021 toolchain (`rustup`, stable ≥ 1.100), `just`.
+- Rust 2021 toolchain (`rustup`, stable ≥ 1.82), `just`.
 - No network needed except the live scenario (S5).
 
 ## Build & test
