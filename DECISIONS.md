@@ -24,7 +24,7 @@ the maintainer's input. Newest at the top of each section.
 
 ## Open ambiguities (assumed a default; flag if wrong)
 
-- **MSRV** assumed `1.82`. Adjust if you target older.
+- **MSRV** assumed `1.100`. Adjust if you target older.
 - **Cone-search radius units**: degrees (matches ICRS decimal-degree convention).
 - **Sesame XML format — live-verified 2026-07-13**: the Sesame resolver
   (`src/sesame/`) parses a **hand-built** `-oxp` (`SNV`) fixture based on the

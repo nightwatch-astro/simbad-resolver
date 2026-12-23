@@ -19,7 +19,7 @@ and product features (ingest pipeline, UI, settings panes).
 ### Language / toolchain
 
 - **Rust 2021**, edition- and dependency-pinned at the workspace level. MSRV
-  targets a recent stable (`rust-version = "1.82"`), revisited as needed.
+  targets a recent stable (`rust-version = "1.100"`), revisited as needed.
 - `cargo fmt` + `cargo clippy -D warnings` enforced in CI and pre-commit.
 
 ### Crate split (granular)

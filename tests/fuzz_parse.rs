@@ -126,13 +126,13 @@ fn fuzz_basic_row_from_typed_fields() {
             let dec = f64::from(dec_raw % 200_000) / 1000.0 - 100.0;
             let milli = |raw: Option<u32>| raw.map(|x| f64::from(x % 1_000_000) / 1000.0);
             let (v, major, minor) = (milli(v_raw), milli(major_raw), milli(minor_raw));
-            let render = |value: Option<f64>| value.map(|x| x.to_string()).unwrap_or_default();
+            let render = |value: Option<f64>| value.map_or_default(|x| x.to_string());
             let line = format!(
                 "{oid}\t\"M  31\"\t{ra}\t{dec}\t\"G\"\t{}\t{}\t{}\t{}",
                 render(v),
                 render(major),
                 render(minor),
-                angle.map(|x| x.to_string()).unwrap_or_default()
+                angle.map_or_default(|x| x.to_string())
             );
             let in_range = (0.0..360.0).contains(&ra) && (-90.0..=90.0).contains(&dec);
             let parsed = parse_basic_row(&line);

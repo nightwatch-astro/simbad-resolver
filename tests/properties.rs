@@ -239,7 +239,7 @@ proptest! {
 type Row = (i64, String, f64, f64, String, Option<f64>, Option<f64>, Option<f64>, Option<i16>);
 
 fn optional<T: std::fmt::Display>(value: Option<T>) -> String {
-    value.map(|v| v.to_string()).unwrap_or_default()
+    value.map_or_default(|v| v.to_string())
 }
 
 fn render_row(row: &Row) -> String {
