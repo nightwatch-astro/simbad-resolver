@@ -317,46 +317,33 @@ impl<R: Resolver> SimbadResolver<R> {
     pub async fn search(&self, query: &str, limit: usize) -> Result<Vec<SearchHit>, Error> {
         let mut hits = self.cache.search(query, limit).await?;
 
-        if let Some(min_score) = self.config.fuzzy_min_score {
-            let q = normalize::normalize(query);
-            if !q.is_empty() && hits.len() < limit {
-                let already: HashSet<Uuid> = hits.iter().map(|h| h.target.id).collect();
+        let Some(min_score) = self.config.fuzzy_min_score else {
+            return Ok(hits);
+        };
+        let q = normalize::normalize(query);
+        if q.is_empty() || hits.len() >= limit {
+            return Ok(hits);
+        }
 
-                // Score each not-yet-matched target by its best-matching alias.
-                let mut scored: Vec<(f32, usize, SearchHit)> = Vec::new();
-                for target in self.cache.list().await? {
-                    if already.contains(&target.id) {
-                        continue;
-                    }
-                    let mut best: Option<(f32, String, usize)> = None;
-                    for alias in &target.aliases {
-                        let score = normalize::jaccard_normalized(&q, &alias.normalized);
-                        if score >= min_score
-                            && best.as_ref().is_none_or(|(prev, _, _)| score > *prev)
-                        {
-                            best = Some((score, alias.alias.clone(), alias.normalized.len()));
-                        }
-                    }
-                    if let Some((score, matched_alias, normalized_len)) = best {
-                        scored.push((
-                            score,
-                            normalized_len,
-                            SearchHit { target, matched_alias, rank: RANK_FUZZY },
-                        ));
-                    }
-                }
+        let already: HashSet<Uuid> = hits.iter().map(|h| h.target.id).collect();
+        let mut scored: Vec<FuzzyCandidate> = self
+            .cache
+            .list()
+            .await?
+            .into_iter()
+            .filter(|target| !already.contains(&target.id))
+            .filter_map(|target| best_fuzzy_alias(target, &q, min_score))
+            .collect();
 
-                // Best score first; ties break on the shorter matched alias, then
-                // the target's primary designation (stable, deterministic order).
-                scored.sort_by(|a, b| {
-                    b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)).then_with(|| {
-                        a.2.target.primary_designation.cmp(&b.2.target.primary_designation)
-                    })
-                });
-                for (_, _, hit) in scored.into_iter().take(limit - hits.len()) {
-                    hits.push(hit);
-                }
-            }
+        // Best score first; ties break on the shorter matched alias, then
+        // the target's primary designation (stable, deterministic order).
+        scored.sort_by(|a, b| {
+            b.0.total_cmp(&a.0)
+                .then(a.1.cmp(&b.1))
+                .then_with(|| a.2.target.primary_designation.cmp(&b.2.target.primary_designation))
+        });
+        for (_, _, hit) in scored.into_iter().take(limit - hits.len()) {
+            hits.push(hit);
         }
 
         Ok(hits)
@@ -502,6 +489,24 @@ pub(crate) async fn resolve_core<R: Resolver, C: Cache + ?Sized>(
         }
         Err(e) => Ok(Resolution::Unresolved { query: query.to_owned(), reason: reason_for(&e) }),
     }
+}
+
+/// A fuzzy search candidate: best alias score, that alias's normalized length
+/// (a tie-breaker), and the hit.
+type FuzzyCandidate = (f32, usize, SearchHit);
+
+/// Score `target` by its best-matching alias against the normalized query `q`.
+/// `None` when no alias reaches `min_score`.
+fn best_fuzzy_alias(target: CachedTarget, q: &str, min_score: f32) -> Option<FuzzyCandidate> {
+    let mut best: Option<(f32, String, usize)> = None;
+    for alias in &target.aliases {
+        let score = normalize::jaccard_normalized(q, &alias.normalized);
+        if score >= min_score && best.as_ref().is_none_or(|(prev, _, _)| score > *prev) {
+            best = Some((score, alias.alias.clone(), alias.normalized.len()));
+        }
+    }
+    let (score, matched_alias, normalized_len) = best?;
+    Some((score, normalized_len, SearchHit { target, matched_alias, rank: RANK_FUZZY }))
 }
 
 /// Map a resolver error to an unresolved reason (transient → Offline).
