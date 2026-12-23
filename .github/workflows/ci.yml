@@ -62,6 +62,7 @@ jobs:
     with:
       languages: '["rust"]'
       task: check
+      task-required: true
 
   # Offline tests: live SIMBAD tests are #[ignore]-gated. One nextest shard with all features, the
   # doc tests and JUnit. A pull request skips the Bolero fuzz replay binary (fuzz stays off PRs);
