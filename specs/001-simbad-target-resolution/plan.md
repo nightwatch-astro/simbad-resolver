@@ -10,7 +10,7 @@ Build `simbad-resolver`, an embeddable Rust library that resolves an astronomica
 
 ## Technical Context
 
-**Language/Version**: Rust 2021, MSRV pinned at a recent stable (`rust-version = 1.82`), revisited as needed.
+**Language/Version**: Rust 2021, MSRV pinned at a recent stable (`rust-version = 1.100`), revisited as needed.
 
 **Primary Dependencies** (dependencies are unconstrained — best crate per job; library public errors are typed via `thiserror`, `anyhow` only in the seed-builder bin / examples / tests):
 
