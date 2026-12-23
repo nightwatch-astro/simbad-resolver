@@ -1,0 +1,13 @@
+{
+  "limit": 15,
+  "functions": {
+    "src/cache/redb.rs::search": 16,
+    "src/orchestrate.rs::resolve_core": 17
+  },
+  "grown": [
+    {
+      "reason": "first baseline",
+      "count": 2
+    }
+  ]
+}

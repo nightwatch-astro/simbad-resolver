@@ -95,9 +95,8 @@ lanes:
   # dispatch and the ci:heavy label. No paths: a heavy lane takes none.
   heavy:
     tier: heavy
-  supply-chain: {}
-  security: {}
-  secrets-scan: {}
+  # supply-chain audit, security checks and secrets scan in one job (static-checks.yml).
+  static-checks: {}
   pr-title:
     events: [pull_request]
 # Setting `force` replaces the default, so every event is listed. A forced lane ignores `paths`
