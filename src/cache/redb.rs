@@ -603,6 +603,76 @@ enum OidLookup<'a> {
     Index(&'a mut HashMap<i64, (String, TargetSource)>),
 }
 
+/// A `targets` row located for upsert: its id, source, and the oid it had
+/// before this write (`None` if it never had one).
+type ExistingRow = (String, TargetSource, Option<i64>);
+
+/// Find the row whose `simbad_oid` is `oid`, by full scan or batch index.
+fn find_row_by_oid(
+    targets: &redb::Table<'_, &str, &[u8]>,
+    oid: i64,
+    oid_lookup: &OidLookup,
+) -> Result<Option<ExistingRow>, CacheError> {
+    match oid_lookup {
+        OidLookup::Scan => {
+            #[cfg(test)]
+            FULL_TABLE_SCAN_COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            for entry in targets.iter().map_err(cache_err)? {
+                let (k, v) = entry.map_err(cache_err)?;
+                let st: StoredTarget = serde_json::from_slice(v.value()).map_err(cache_err)?;
+                if st.simbad_oid == Some(oid) {
+                    return Ok(Some((k.value().to_string(), st.source, Some(oid))));
+                }
+            }
+            Ok(None)
+        }
+        OidLookup::Index(index) => {
+            Ok(index.get(&oid).map(|(id, source)| (id.clone(), *source, Some(oid))))
+        }
+    }
+}
+
+/// Find the row stored under `id`.
+fn find_row_by_id(
+    targets: &redb::Table<'_, &str, &[u8]>,
+    id: &str,
+) -> Result<Option<ExistingRow>, CacheError> {
+    let Some(v) = targets.get(id).map_err(cache_err)? else {
+        return Ok(None);
+    };
+    let st: StoredTarget = serde_json::from_slice(v.value()).map_err(cache_err)?;
+    Ok(Some((id.to_owned(), st.source, st.simbad_oid)))
+}
+
+/// Serialize `identity` and store it under `id`.
+fn write_target(
+    targets: &mut redb::Table<'_, &str, &[u8]>,
+    id: &str,
+    identity: &ResolvedIdentity,
+) -> Result<(), CacheError> {
+    let bytes = serde_json::to_vec(&StoredTarget::from_identity(identity)).map_err(cache_err)?;
+    targets.insert(id, bytes.as_slice()).map_err(cache_err)?;
+    Ok(())
+}
+
+/// Keep the batch oid index in step with a row write: retire the oid the row
+/// had before if this write changed or cleared it, then index the new oid.
+fn update_oid_index(
+    index: &mut HashMap<i64, (String, TargetSource)>,
+    prior_oid: Option<i64>,
+    identity: &ResolvedIdentity,
+    id: &str,
+) {
+    if prior_oid != identity.simbad_oid {
+        if let Some(stale) = prior_oid {
+            index.remove(&stale);
+        }
+    }
+    if let Some(oid) = identity.simbad_oid {
+        index.insert(oid, (id.to_owned(), identity.source));
+    }
+}
+
 /// Upsert one identity against tables already open in `w`, without
 /// committing. Shared by [`upsert`] (one identity, one transaction) and
 /// [`upsert_batch`] (many identities, one transaction) so a batch gets the
@@ -627,34 +697,12 @@ fn upsert_within(
         let mut targets = w.open_table(TARGETS).map_err(cache_err)?;
 
         // Find the row to upsert into: by oid when Some, else by derived id.
-        let mut existing: Option<(String, TargetSource, Option<i64>)> = None;
-        if let Some(oid) = identity.simbad_oid {
-            existing = match oid_lookup {
-                OidLookup::Scan => {
-                    #[cfg(test)]
-                    FULL_TABLE_SCAN_COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    let mut found = None;
-                    for entry in targets.iter().map_err(cache_err)? {
-                        let (k, v) = entry.map_err(cache_err)?;
-                        let st: StoredTarget =
-                            serde_json::from_slice(v.value()).map_err(cache_err)?;
-                        if st.simbad_oid == Some(oid) {
-                            found = Some((k.value().to_string(), st.source, Some(oid)));
-                            break;
-                        }
-                    }
-                    found
-                }
-                OidLookup::Index(index) => {
-                    index.get(&oid).map(|(id, source)| (id.clone(), *source, Some(oid)))
-                }
-            };
-        }
+        let mut existing = match identity.simbad_oid {
+            Some(oid) => find_row_by_oid(&targets, oid, oid_lookup)?,
+            None => None,
+        };
         if existing.is_none() {
-            if let Some(v) = targets.get(derived_id.as_str()).map_err(cache_err)? {
-                let st: StoredTarget = serde_json::from_slice(v.value()).map_err(cache_err)?;
-                existing = Some((derived_id.clone(), st.source, st.simbad_oid));
-            }
+            existing = find_row_by_id(&targets, &derived_id)?;
         }
 
         match existing {
@@ -662,15 +710,11 @@ fn upsert_within(
                 (id, UpsertOutcome::SkippedUserOverride, false, None)
             }
             Some((id, _, prior_oid)) => {
-                let bytes = serde_json::to_vec(&StoredTarget::from_identity(identity))
-                    .map_err(cache_err)?;
-                targets.insert(id.as_str(), bytes.as_slice()).map_err(cache_err)?;
+                write_target(&mut targets, &id, identity)?;
                 (id, UpsertOutcome::Updated, true, prior_oid)
             }
             None => {
-                let bytes = serde_json::to_vec(&StoredTarget::from_identity(identity))
-                    .map_err(cache_err)?;
-                targets.insert(derived_id.as_str(), bytes.as_slice()).map_err(cache_err)?;
+                write_target(&mut targets, &derived_id, identity)?;
                 (derived_id.clone(), UpsertOutcome::Inserted, true, None)
             }
         }
@@ -679,14 +723,7 @@ fn upsert_within(
     if wrote_row {
         rewrite_aliases(w, &id_str, identity, alias_lookup)?;
         if let OidLookup::Index(index) = oid_lookup {
-            if prior_oid != identity.simbad_oid {
-                if let Some(stale) = prior_oid {
-                    index.remove(&stale);
-                }
-            }
-            if let Some(oid) = identity.simbad_oid {
-                index.insert(oid, (id_str.clone(), identity.source));
-            }
+            update_oid_index(index, prior_oid, identity, &id_str);
         }
     }
 
