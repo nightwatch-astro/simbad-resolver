@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.5.2](https://github.com/nightwatch-astro/simbad-resolver/compare/simbad-resolver-v0.5.1...simbad-resolver-v0.5.2) (2026-12-24)
+
+
+### Features
+
+* require Rust 1.100 ([#79](https://github.com/nightwatch-astro/simbad-resolver/issues/79)) ([989f956](https://github.com/nightwatch-astro/simbad-resolver/commit/989f956bfadfd9ee627ecb68de2a4955e3761d2e))
+
+
+### Bug Fixes
+
+* **deps:** update rust crate skymath to 0.7.0 ([#58](https://github.com/nightwatch-astro/simbad-resolver/issues/58)) ([4d7813b](https://github.com/nightwatch-astro/simbad-resolver/commit/4d7813b412db2cb6a48163b567cf69b4eeda100d))
+* **package:** ship only crate sources (Cargo include allowlist) ([#84](https://github.com/nightwatch-astro/simbad-resolver/issues/84)) ([d72b107](https://github.com/nightwatch-astro/simbad-resolver/commit/d72b107197e8271f860791acabefa16dcd51b021))
+
 ## [0.5.1](https://github.com/nightwatch-astro/simbad-resolver/compare/simbad-resolver-v0.5.0...simbad-resolver-v0.5.1) (2026-12-11)
 
 
