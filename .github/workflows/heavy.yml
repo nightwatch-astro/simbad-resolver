@@ -41,7 +41,7 @@ jobs:
         with:
           toolchain: stable
 
-      - uses: sjors-agentic/ci-workflows/actions/setup-ci@63a8cb9af0ad46cc45a2ea78c8176a1be8b8cbdf # v3.8.0
+      - uses: sjors-agentic/ci-workflows/actions/setup-ci@e88509901a94a20ed66b45d4e8c72f76304d3209 # v3.10.1
         with:
           install: none
           cargo-tools: cargo-nextest
@@ -73,7 +73,7 @@ jobs:
             echo 'args=' >> "$GITHUB_OUTPUT"
           fi
 
-      - uses: sjors-agentic/ci-workflows/actions/test@63a8cb9af0ad46cc45a2ea78c8176a1be8b8cbdf # v3.8.0
+      - uses: sjors-agentic/ci-workflows/actions/test@e88509901a94a20ed66b45d4e8c72f76304d3209 # v3.10.1
         with:
           runner: nextest
           features: all-features
@@ -103,7 +103,7 @@ jobs:
         with:
           toolchain: stable
 
-      - uses: sjors-agentic/ci-workflows/actions/setup-ci@63a8cb9af0ad46cc45a2ea78c8176a1be8b8cbdf # v3.8.0
+      - uses: sjors-agentic/ci-workflows/actions/setup-ci@e88509901a94a20ed66b45d4e8c72f76304d3209 # v3.10.1
         with:
           install: none
 
@@ -146,7 +146,7 @@ jobs:
         with:
           toolchain: ${{ steps.msrv.outputs.version }}
 
-      - uses: sjors-agentic/ci-workflows/actions/setup-ci@63a8cb9af0ad46cc45a2ea78c8176a1be8b8cbdf # v3.8.0
+      - uses: sjors-agentic/ci-workflows/actions/setup-ci@e88509901a94a20ed66b45d4e8c72f76304d3209 # v3.10.1
         with:
           install: none
 
