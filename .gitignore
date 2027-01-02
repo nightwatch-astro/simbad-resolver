@@ -23,7 +23,3 @@
 
 # Agentic tooling runtime artifacts
 /.project-setup/
-
-
-# APM dependencies
-apm_modules/
